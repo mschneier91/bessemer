@@ -8,11 +8,14 @@ FDA's PIV, pressure and blood-damage data:
 https://github.com/OSEL-DAM/CFD-and-Blood-Damage-Benchmarks (not fetched by
 `fetch_references.py` yet).
 
-**Status (2026-11-11):** stage 1 of [HANDOFF.md](HANDOFF.md) has run at Re 500 on A100s, at
-Q3/Q2 and Q4/Q3 (Results below). Not run: Re 500 at the defaults (Q6/Q5; a 24-step probe
-only), the Re 2000 inflow sweep and the Re 6500 p-ladder. Against FDA's Re 500 data the
-velocities fall within or close to the five labs' spread; the wall pressure differs from the
-experiment as every code's in FDA's study did (Results).
+**Status (2026-12-03):** stage 1 of [HANDOFF.md](HANDOFF.md) has run at Re 500 on A100s, at
+Q3/Q2 and Q4/Q3 (Results below). Against FDA's Re 500 data the velocities fall within or
+close to the five labs' spread; the wall pressure differs from the experiment as every
+code's in FDA's study did. Three pilot runs at Re 6500 (Q3/Q2 and Q4/Q3, the level-0 mesh,
+the laminar inflow) do **not** match FDA's data: the throat centreline is 1.5 to 5 % below
+every lab and the jet breaks down too early ("Re 6500 pilots" below). Not run: Re 500 at
+the defaults (Q6/Q5; a 24-step probe only), the Re 2000 inflow sweep and the Re 6500
+p-ladder of the handoff (the level-1 mesh, Q6).
 
 ## Files
 
@@ -202,3 +205,137 @@ Wall pressure relative to z = 0, in Pa at FDA's scales (ρU² = 181.3 Pa):
 Not compared: FDA's wall shear stress data (24 points per lab); the shear and Reynolds
 stress profiles. Read of Stewart et al. (2012): the pressure passages and Figures 3 and 4,
 not the whole paper.
+
+**Re 6500 pilots: Q3/Q2 and Q4/Q3 on the level-0 mesh, against FDA's experiments**
+(recorded 2026-12-03; human: "can we try skipping to Re = 6500?", "Yes, record them").
+NCSA Delta, one A100 40 GB per run, the CUDA build of main 09be0f0. The decks are copies of
+`fda_nozzle_re2000.yaml` with ν = 1/6500, the orders below, `t_final: 300`, statistics from
+t = 100 and `output.profile: sync`; they are in `runs/fda_nozzle/decks/` of the Delta
+checkout, not committed. The mesh is the committed level-0 one (56,320 hexes, outlet to
+z = 30); the inflow is the deck's laminar Poiseuille profile (inlet pipe Re 2167), with or
+without its 1 % travelling perturbation. OIFS, BDF3, CFL target 2. Each run was restarted
+from checkpoints (2, 3 and 6 segments); the numbers below are from the per-step histories
+over every segment.
+
+| Run | Orders | DOFs (u + p) | Inflow perturbation | Steps | dt after t = 100 | Outer iterations per step | Time per step | Stepping time |
+|---|---|---|---|---|---|---|---|---|
+| Q3, no perturbation | Q3/Q2 | 4.63M + 0.46M | 0 | 30,258 | 0.0055 to 0.0141 | 11.0 | 1.00 s | 8.4 h |
+| Q3, 1 % | Q3/Q2 | 4.63M + 0.46M | 0.01 | 30,234 | 0.0043 to 0.0138 | 11.0 | 2.04 s | 17.1 h |
+| Q4, 1 % | Q4/Q3 | 10.93M + 1.54M | 0.01 | 47,821 | 0.0029 to 0.0089 | 11.1 | 4.80 s | 63.8 h |
+
+Every run ended with status ok at t = 300, with no rejected step in its last segment (the
+earlier segments' summaries were overwritten) and six OIFS substeps per step. Peak device
+memory in each run's last segment: 12.6 GiB (Q3, no perturbation) and 23.7 GiB (Q4). The
+perturbed Q3 run took twice the time per step of the unperturbed one at the same step count
+and iterations; not profiled (the perturbed inflow is projected at every use, the
+unperturbed one is cached). The eleven jobs ran 92.4 GPU hours in all. The summaries'
+divergence norm at t = 300 is 0.74, 0.72 and 0.60.
+
+FDA's `SE_exp_6500.zip`: five labs' PIV, four labs' wall pressures. Its flow rate gives
+U = 5.3859 m/s and ρU² = 30,632 Pa. Statistics are averaged over t = 100 to 300; the
+"halves" are t = 100 to 200 and t = 200 to 300.
+
+Centreline axial velocity, in U:
+
+| z | Labs, min to max | Q3, no perturbation | Q3, 1 % | Q4, 1 % | Q4, first / second half |
+|---|---|---|---|---|---|
+| -22 (4 labs) | 0.169 to 0.207 | 0.222 | 0.222 | 0.222 | 0.222 / 0.222 |
+| -16 | 0.178 to 0.214 | 0.223 | 0.223 | 0.223 | 0.222 / 0.223 |
+| -12 | 0.411 to 0.561 | 0.405 | 0.405 | 0.406 | 0.405 / 0.406 |
+| -10.5 (3 labs) | 0.824 to 0.844 | 0.794 | 0.794 | 0.799 | 0.795 / 0.803 |
+| -5 | 1.263 to 1.395 | 1.202 | 1.202 | 1.202 | 1.198 / 1.206 |
+| -2 | 1.290 to 1.432 | 1.241 | 1.241 | 1.240 | 1.237 / 1.244 |
+| 0 | 1.280 to 1.392 | 1.262 | 1.262 | 1.260 | 1.257 / 1.264 |
+| 2 | 1.295 to 1.383 | 1.259 | 1.261 | 1.258 | 1.257 / 1.259 |
+| 4 (4 labs) | 1.272 to 1.386 | 1.245 | 1.254 | 1.248 | 1.245 / 1.251 |
+| 6 (4 labs) | 1.152 to 1.238 | 1.010 | 1.038 | 1.071 | 1.106 / 1.035 |
+| 8 | 0.704 to 0.846 | 0.658 | 0.674 | 0.742 | 0.774 / 0.710 |
+| 10 (3 labs) | 0.456 to 0.480 | 0.381 | 0.420 | 0.420 | 0.406 / 0.435 |
+| 12 (3 labs) | 0.277 to 0.281 | 0.216 | 0.216 | 0.272 | 0.262 / 0.282 |
+| 15 | 0.149 to 0.160 | 0.139 | 0.113 | 0.137 | 0.128 / 0.146 |
+| 20 (4 labs) | 0.124 to 0.131 | 0.124 | 0.127 | 0.130 | 0.118 / 0.141 |
+
+- **The runs do not match the experiments.** The centreline is inside the labs' range at 0,
+  1 and 2 of the 15 points (Q3 without and with the perturbation, Q4).
+- **Throat: 1.4 to 4.9 % below the lowest lab from z = -5 to 4, and the same in every run.**
+  The three runs agree to 0.005 from z = -22 to 0 and the Q4 run's halves to 0.008, so
+  neither Q3 to Q4 nor the 1 % perturbation nor the averaging window moves it. The labs'
+  radial profiles in the throat integrate to more than the nominal flow rate (1.07 to 1.12
+  of it at z = -5, 0.99 to 1.23 at -2, 1.02 to 1.11 at 0); the run's to 0.997 to 0.998.
+  Whether the difference is the inflow, the resolution at the wall or the measurements is
+  not established.
+- **Inlet pipe:** the run has developed laminar pipe flow's 2/9 on the centreline; the labs
+  measured 0.169 to 0.207 at z = -22, so the run is 7.1 % above the highest lab there and
+  4.0 % at z = -16.
+- **Jet: it breaks down too early.** Downstream of z = 4 the Q4 run is 7.1 % below the
+  lowest lab at z = 6, inside at 8, 7.8 % below at 10, 1.7 % at 12, 8.0 % at 15 and inside
+  at 20. Q3 is further off (9.9 to 12.3 % low at z = 6, 22 % at z = 12), so the jet is not
+  resolved at Q3, and the step from Q3 to Q4 (0.033 at z = 6, 0.068 at 8, 0.056 at 12) is
+  as large as the Q4 run's distance from the labs (0.081 at z = 6, 0.036 at 10): Q4 is not
+  shown to be converged either.
+- **The jet statistics are not converged in time.** The Q4 run's halves differ by 0.071 at
+  z = 6, 0.064 at 8, 0.029 at 10 and 0.023 at 20, as much as the distance from the labs.
+- **No effect of the 1 % perturbation is shown.** The two Q3 runs differ by at most 0.039
+  on the centreline (z = 10), inside the scatter of their own halves (0.044 and 0.123
+  there). The jet breaks down without the perturbation.
+
+Radial profiles of the axial velocity, the Q4 run (each lab's two sides averaged, 20 radii
+per station, "inside" as at Re 500; the flux is the profile's integral over the nominal
+flow rate):
+
+| z | RMS distance from the labs' mean | Labs' own RMS spread | Inside the envelope | Flux, labs | Flux, run |
+|---|---|---|---|---|---|
+| -22 (4 labs) | 0.019 | 0.012 | 16 of 20 | 1.00 to 1.06 | 1.000 |
+| -16 | 0.014 | 0.011 | 20 | 0.99 to 1.10 | 1.000 |
+| -12 | 0.046 | 0.062 | 20 | 1.04 to 1.48 | 0.996 |
+| -5 | 0.110 | 0.061 | 0 | 1.07 to 1.12 | 0.997 |
+| -2 | 0.073 | 0.094 | 6 | 0.99 to 1.23 | 0.997 |
+| 0 | 0.033 | 0.055 | 18 | 1.02 to 1.11 | 0.998 |
+| 2 | 0.034 | 0.026 | 15 | 0.97 to 1.08 | 1.001 |
+| 4 (4 labs) | 0.045 | 0.036 | 14 | 0.93 to 1.01 | 1.007 |
+| 6 (4 labs) | 0.047 | 0.017 | 10 | 0.92 to 1.04 | 1.011 |
+| 8 | 0.012 | 0.027 | 20 | 0.91 to 1.05 | 1.002 |
+| 15 | 0.008 | 0.004 | 18 | 0.98 to 1.07 | 1.001 |
+| 20 (4 labs) | 0.002 | 0.003 | 20 | 0.98 to 1.06 | 1.001 |
+
+The Q3 run with the perturbation is inside at 7, 9 and 11 of 20 radii at z = 6, 8 and 15
+and has the Q4 run's count at every other station.
+
+Wall pressure in ρU², relative to z = 8 (the tap where every lab reads zero); the run's
+values are interpolated between its axial wall bins:
+
+| z | Labs, min to max (4 labs) | Q3, no perturbation | Q3, 1 % | Q4, 1 % |
+|---|---|---|---|---|
+| -22.6 | 0.731 to 0.781 | 0.711 | 0.713 | 0.717 |
+| -15.8 | 0.731 to 0.782 | 0.711 | 0.713 | 0.716 |
+| -12.9 | 0.704 to 0.755 | 0.687 | 0.690 | 0.693 |
+| -11.4 | 0.640 to 0.668 | 0.608 | 0.611 | 0.620 |
+| -10.0 | 0.024 to 0.118 | 0.206 | 0.209 | 0.211 |
+| -7.5 (3 labs) | -0.031 to -0.013 | 0.062 | 0.064 | 0.072 |
+| -5.0 | -0.096 to 0.019 | 0.013 | 0.015 | 0.021 |
+| -2.5 | -0.137 to -0.009 | -0.029 | -0.026 | -0.021 |
+| 0.0 | -0.196 to -0.057 | -0.063 | -0.061 | -0.056 |
+| 0.5 | -0.120 to -0.066 | -0.065 | -0.063 | -0.057 |
+| 2.0 | -0.086 to -0.065 | -0.066 | -0.064 | -0.059 |
+| 4.0 | -0.086 to -0.063 | -0.070 | -0.068 | -0.062 |
+| 6.0 | -0.054 to -0.037 | -0.047 | -0.050 | -0.047 |
+
+- **Upstream of the cone** the Q4 run is 1.4 to 3.1 % below the lowest lab (0.717 against
+  0.731 to 0.781 at the inlet); the three runs agree to 0.006 there.
+- **At the throat's entrance the runs are far from the labs:** 0.21 against 0.02 to 0.12 at
+  z = -10 and 0.06 to 0.07 against -0.03 to -0.01 at z = -7.5, in all three runs (within
+  0.01 of each other; the Q4 run's halves within 0.009). z = -10 is where the cone meets
+  the throat and the pressure falls steeply; the Re 500 runs were not resolved there at Q3.
+- **From z = -2.5 to 6** the Q4 run is inside the labs' range at z = -2.5 and 6 and within
+  0.009 of it at the four taps between; the Q3 runs are inside at five (no perturbation)
+  and four (1 %) of those six taps and within 0.003 at the others.
+
+What these runs do not establish: they are pilots on one mesh, at two orders, with a
+laminar inflow, and the jet statistics differ between their halves. They do not separate
+the resolution from the inflow as the cause of the throat and jet differences: Q3 to Q4
+leaves the throat unchanged, and the 1 % perturbation shows no effect, but a turbulent or
+measured inlet profile was not tried and neither was the level-1 mesh or Q6. The outlet
+length (z = 30) was not checked at this Reynolds number. Not compared: FDA's Reynolds
+stresses (the run's are sampled, but which component and scaling FDA's files hold was not
+verified) and its wall shear stress data. The comparison scripts and the FDA data are not
+committed.

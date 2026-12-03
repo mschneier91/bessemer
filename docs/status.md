@@ -4,10 +4,37 @@ The living handoff log: where the project stands, what was decided (dated, with 
 decided), and what is open. The maintainer and their agents update it as work lands.
 Rules and design live in [developing.md](developing.md); this file is the *state*.
 
-## Where development left off (2026-11-11)
+## Where development left off (2026-12-03)
 
 Keep this section short and current: whoever stops working updates it (AGENTS.md rule 8).
 The dated log below keeps the history.
+
+**FDA nozzle at Re 6500: three pilot runs, and they do not match FDA's data (2026-12-03;
+human: "can we try skipping to Re = 6500?", "Yes, record them").** NCSA Delta, one A100
+per run, the CUDA build of main 09be0f0; running cases, no code change. Level-0 mesh
+(56,320 hexes, outlet to z = 30), the laminar pipe inflow, t = 300 with statistics from
+t = 100: Q3/Q2 without and with the 1 % inflow perturbation, Q4/Q3 with it (10.9M
+velocity DOFs, 4.80 s per step, 63.8 h of stepping in six restart segments). Tables:
+[benchmarks/fda_nozzle/README.md](../benchmarks/fda_nozzle/README.md), "Re 6500 pilots".
+- Centreline velocity inside the five labs' range at 0, 1 and 2 of 15 points (Q3, Q3 with
+  the perturbation, Q4).
+- Throat (z = -5 to 4): 1.4 to 4.9 % below the lowest lab, the same in all three runs to
+  0.005 and in both halves of the window. The labs' throat profiles integrate to 1.07 to
+  1.12 of the nominal flow rate at z = -5; the run's to 0.997.
+- Jet: it breaks down too early (Q4: 7 to 8 % low at z = 6, 10 and 15; Q3 up to 22 % low).
+  Q3 to Q4 moves it by as much as Q4's distance from the labs, and the Q4 run's halves
+  (t = 100 to 200, 200 to 300) differ by up to 0.07 there: converged neither in order nor
+  in time.
+- The 1 % perturbation shows no effect beyond the scatter; the jet breaks down without it.
+- Wall pressure: 1.4 to 3.1 % below the lowest lab upstream of the cone; at the throat's
+  entrance 0.21 against the labs' 0.02 to 0.12 (z = -10, in rho U^2) in all three runs.
+- Cost: 92.4 GPU hours for the eleven jobs. The perturbed Q3 run took 2.04 s per step
+  against 1.00 s unperturbed (not profiled; the perturbed inflow is projected per use).
+- **Not done:** separating the inflow from the resolution (no turbulent or measured inlet
+  profile, no level-1 mesh, no Q6), the outlet length at this Reynolds number, FDA's
+  Reynolds stresses (their definition not verified) and wall shear stress, Re 2000
+  (skipped by the human for now). The Re 6500 decks, FDA's data and the comparison
+  scripts are not in the repo.
 
 **An assistant (MCP) server, the AI entry point (2026-11-16, cloud thread "Build AI entry
 point for Bessemer"; human: "I'd like to have it before the nozzle release actually asap").**
