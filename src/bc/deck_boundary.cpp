@@ -82,11 +82,11 @@ PipeFrame MakePipeFrame(const BcSpec& s)
    return f;
 }
 
-void PipeVelocityInFrame(const BcSpec& s, const PipeFrame& f, const Vector& x,
-                         double t, Vector& u)
+// A point in the pipe's cross-section: its radius over the pipe's (rho) and
+// its azimuth in the frame (theta).
+void PipePolar(const BcSpec& s, const PipeFrame& f, const Vector& x,
+               double& rho, double& theta)
 {
-   u.SetSize(3);
-   u = 0.0;
    double r[3], ra = 0.0;
    for (int d = 0; d < 3; ++d)
    {
@@ -100,27 +100,79 @@ void PipeVelocityInFrame(const BcSpec& s, const PipeFrame& f, const Vector& x,
       p1 += q * f.e1[d];
       p2 += q * f.e2[d];
    }
-   const double rho = std::sqrt(p1 * p1 + p2 * p2) / s.radius;
+   rho = std::sqrt(p1 * p1 + p2 * p2) / s.radius;
+   theta = std::atan2(p2, p1);
+}
+
+// Mode k of the perturbation at (rho, theta), rho < 1: its shape in space,
+// with the amplitude. Its factor in time is PipeModeFactor.
+double PipeModeShape(const BcSpec& s, const PipeFrame& f, int k, double rho,
+                     double theta)
+{
+   const int K = kPipePerturbationModes;
+   const double w = 1.0 - rho * rho;
+   const double amp = s.perturbation * s.u_mean / std::sqrt(double(K));
+   const int mk = 1 + k % 3;
+   // rho^m (1 - rho^2) peaks at rho^2 = m / (m + 2).
+   const double r2 = double(mk) / (mk + 2.0);
+   const double peak = std::pow(r2, 0.5 * mk) * (1.0 - r2);
+   const double shape = std::pow(rho, mk) * w / peak;
+   return amp * shape * std::cos(mk * theta + f.phi[k]);
+}
+
+// Mode k's factor in time.
+double PipeModeFactor(const BcSpec& s, const PipeFrame& f, int k, double t)
+{
+   const double fk = (k + 1.0) * s.perturbation_frequency /
+                     kPipePerturbationModes;
+   return std::sin(2.0 * M_PI * fk * t + f.psi[k]);
+}
+
+// The pipe profile without its time factor: the parabola plus, with a
+// perturbation, its modes at time t.
+void PipeVelocityInFrame(const BcSpec& s, const PipeFrame& f, const Vector& x,
+                         double t, Vector& u)
+{
+   u.SetSize(3);
+   u = 0.0;
+   double rho, theta;
+   PipePolar(s, f, x, rho, theta);
    if (rho >= 1.0) { return; }
    const double w = 1.0 - rho * rho;
    double ua = 2.0 * s.u_mean * w;
    if (s.perturbation > 0.0)
    {
-      const int K = kPipePerturbationModes;
-      const double theta = std::atan2(p2, p1);
-      const double amp = s.perturbation * s.u_mean / std::sqrt(double(K));
-      for (int k = 0; k < K; ++k)
+      for (int k = 0; k < kPipePerturbationModes; ++k)
       {
-         const int mk = 1 + k % 3;
-         // rho^m (1 - rho^2) peaks at rho^2 = m / (m + 2).
-         const double r2 = double(mk) / (mk + 2.0);
-         const double peak = std::pow(r2, 0.5 * mk) * (1.0 - r2);
-         const double shape = std::pow(rho, mk) * w / peak;
-         const double fk = (k + 1.0) * s.perturbation_frequency / K;
-         ua += amp * shape * std::cos(mk * theta + f.phi[k]) *
-               std::sin(2.0 * M_PI * fk * t + f.psi[k]);
+         ua += PipeModeShape(s, f, k, rho, theta) * PipeModeFactor(s, f, k, t);
       }
    }
+   for (int d = 0; d < 3; ++d) { u(d) = ua * f.a[d]; }
+}
+
+// The parabola alone (the first term of the perturbed profile).
+void PipeParabolaInFrame(const BcSpec& s, const PipeFrame& f, const Vector& x,
+                         Vector& u)
+{
+   u.SetSize(3);
+   u = 0.0;
+   double rho, theta;
+   PipePolar(s, f, x, rho, theta);
+   if (rho >= 1.0) { return; }
+   const double ua = 2.0 * s.u_mean * (1.0 - rho * rho);
+   for (int d = 0; d < 3; ++d) { u(d) = ua * f.a[d]; }
+}
+
+// Mode k's shape as a velocity (a further term of the perturbed profile).
+void PipeModeInFrame(const BcSpec& s, const PipeFrame& f, int k,
+                     const Vector& x, Vector& u)
+{
+   u.SetSize(3);
+   u = 0.0;
+   double rho, theta;
+   PipePolar(s, f, x, rho, theta);
+   if (rho >= 1.0) { return; }
+   const double ua = PipeModeShape(s, f, k, rho, theta);
    for (int d = 0; d < 3; ++d) { u(d) = ua * f.a[d]; }
 }
 
@@ -135,8 +187,8 @@ void Profile(const BcSpec& spec, int dim, const Vector& x, double sc, Vector& u)
    }
    else if (spec.profile == BcProfile::Pipe)
    {
-      // Unperturbed (the separable form): perturbed pipes take
-      // PipeVelocityInFrame directly.
+      // Unperturbed (one separable term): a perturbed pipe is a sum of
+      // terms, built in Apply().
       PipeVelocityInFrame(spec, MakePipeFrame(spec), x, 0.0, u);
       u *= sc;
    }
@@ -310,16 +362,37 @@ void DeckBoundaryConditions::Apply(BoundaryConditions& bc,
             const BcSpec spec = s; // the coefficient keeps its own copy
             if (spec.profile == BcProfile::Pipe && spec.perturbation > 0.0)
             {
-               // Not separable in time: projected at every use.
+               // A sum of separable terms: s(t) times the parabola, and
+               // s(t) sin(2 pi f_k t + psi_k) times each mode's shape. The
+               // OIFS substeps and the Stokes step project the shapes once
+               // and scale them (as a plain function the data was projected
+               // on the host 29 times a step: half of a Q4 step).
                const PipeFrame frame = MakePipeFrame(spec);
-               coeffs_.push_back(std::make_unique<VectorFunctionCoefficient>(
-                                    dim,
-                                    [spec, frame](const Vector & x, double t,
-                                                  Vector & u)
+               auto c = std::make_unique<SeparableVectorCoefficient>(
+                           dim,
+                           [spec, frame](const Vector & x, double t, Vector & u)
                {
                   PipeVelocityInFrame(spec, frame, x, t, u);
                   u *= TimeFactor(spec, t);
-               }));
+               },
+               [spec, frame](const Vector & x, Vector & u)
+               {
+                  PipeParabolaInFrame(spec, frame, x, u);
+               },
+               [spec](double t) { return TimeFactor(spec, t); });
+               for (int k = 0; k < kPipePerturbationModes; ++k)
+               {
+                  c->AddTerm([spec, frame, k](const Vector & x, Vector & u)
+                  {
+                     PipeModeInFrame(spec, frame, k, x, u);
+                  },
+                  [spec, frame, k](double t)
+                  {
+                     return TimeFactor(spec, t) *
+                            PipeModeFactor(spec, frame, k, t);
+                  });
+               }
+               coeffs_.push_back(std::move(c));
                for (int a : attrs_[g])
                {
                   bc.AddVelocityDirichlet(a, *coeffs_.back());

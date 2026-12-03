@@ -9,6 +9,36 @@ Rules and design live in [developing.md](developing.md); this file is the *state
 Keep this section short and current: whoever stops working updates it (AGENTS.md rule 8).
 The dated log below keeps the history.
 
+**The perturbed pipe inflow is a sum of separable terms (2026-12-03, branch
+`pipe-inflow-separable`; human: "can we figure out why the perturbation is making each
+timestep take twice as long", "Yes, fix it").** Cause, from the Re 6500 pilots' profiles:
+`profile: pipe` with a `perturbation` was a plain function coefficient, so OIFS projected
+all Dirichlet data on the host at each of its 25 RK stages per step, three more times to
+test whether the data is static, and the Stokes solve once: 29 projections of the whole
+boundary per step, 35 ms each at Q3 (4.6M velocity DOFs) and 83 ms at Q4 (10.9M). That
+was 1.02 of 2.04 s per step at Q3 and 2.40 of 4.76 s at Q4. The fix:
+- `SeparableVectorCoefficient` takes further terms (`AddTerm`): the data is
+  sum_m s_m(t) g_m(x). `BoundaryConditions` keeps every term's shapes on the Dirichlet
+  dofs (`NumDirichletTerms`, `DirichletFactor(e, m, t)`, `EssentialShapes(term)`), and
+  `SeparableEssentialValues` and OIFS's `SetDirichlet` sum the scaled shapes on the device.
+- The deck's perturbed pipe is the ramp times the parabola plus, per mode, the ramp times
+  sin(2 pi f_k t + psi_k) times the mode's shape: seven terms. Its values are the old
+  formula's (the same function evaluates the data).
+- One-term data takes the old path, bit for bit. A perturbed-pipe run changes at roundoff
+  (the shapes are averaged where elements meet, then scaled).
+- Tests: `deck_boundary_test` B5 (term counts) and new B6 (the scaled shapes and the cached
+  path equal the projected data to 1e-13 during and after the ramp), new `oifs_test` O5
+  (the substeps with the deck's inflow equal those with the same data projected per
+  stage, to 1e-12).
+- **Not verified here:** written on the Mac, which has no build tree. The six changed
+  sources and tests pass a syntax-only check there (Apple clang through the Spack Open MPI
+  wrapper, against an older MFEM develop install, nothing built or run), and astyle 3.4.11
+  (Delta's) leaves them unchanged. CI is the first build and test run. No GPU run and no
+  timing: that the perturbed step now costs what the unperturbed one does is expected, not
+  measured. Doxygen not run here (CI).
+- Seen on the way, not changed: with that older MFEM, Apple clang reports
+  `-Winconsistent-missing-override` in `src/operators/pa_operator.hpp` (main has it too).
+
 **FDA nozzle at Re 6500: three pilot runs, and they do not match FDA's data (2026-12-03;
 human: "can we try skipping to Re = 6500?", "Yes, record them").** NCSA Delta, one A100
 per run, the CUDA build of main 09be0f0; running cases, no code change. Level-0 mesh
@@ -29,7 +59,8 @@ velocity DOFs, 4.80 s per step, 63.8 h of stepping in six restart segments). Tab
 - Wall pressure: 1.4 to 3.1 % below the lowest lab upstream of the cone; at the throat's
   entrance 0.21 against the labs' 0.02 to 0.12 (z = -10, in rho U^2) in all three runs.
 - Cost: 92.4 GPU hours for the eleven jobs. The perturbed Q3 run took 2.04 s per step
-  against 1.00 s unperturbed (not profiled; the perturbed inflow is projected per use).
+  against 1.00 s unperturbed: the perturbed inflow was projected on the host at every use
+  (fixed since, the entry above).
 - **Not done:** separating the inflow from the resolution (no turbulent or measured inlet
   profile, no level-1 mesh, no Q6), the outlet length at this Reynolds number, FDA's
   Reynolds stresses (their definition not verified) and wall shear stress, Re 2000

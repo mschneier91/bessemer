@@ -16,8 +16,10 @@ state its resources, walltime and cost and get Mike's yes in your session.
   phases from `perturbation_seed`). They vanish at the wall and carry no net flux. The
   deck had only planar profiles (constant, parabolic) before, so a circular inflow needed
   this. Test: `deck_boundary_test` B5. Without a perturbation the data is separable in
-  time, which is the cached fast path. With one it is projected on the host at every
-  solve and every OIFS stage: watch for that in the profile (stage 2).
+  time, which is the cached fast path. With one it was projected on the host at every
+  solve and every OIFS stage, half of a step in the Re 6500 pilots; since 2026-12-03 it
+  is a sum of seven separable terms on the same fast path (`deck_boundary_test` B6,
+  `oifs_test` O5; not yet timed on a GPU).
 - **benchmarks/fda_nozzle/**: the mesh script (`fda_nozzle_mesh.py`, gmsh), a 148-hex
   test mesh (`fda_nozzle_tiny.msh`), four decks, `run.sbatch` (Delta header; Bridges-2
   header in its comments), README.md, this file.
@@ -150,9 +152,9 @@ needs inflow eddies) and Jain 2020 (LBM: doesn't).
   The amplitude set is my suggestion. Mike may want a different one, and a repeat with
   another `perturbation_seed` for the most sensitive member.
 - First member alone (eps = 0.01): check that the flow is unsteady and that the half-window
-  comparison converges. Check the profile for the host projection of the perturbed inflow
-  (the boundary-condition and `oifs` regions); if it is a large share of a step, tell
-  Mike: separable multi-mode data would be a library change.
+  comparison converges. Check the profile for the perturbed inflow's cost (the `oifs`
+  regions `oifs::dirichlet` and `oifs::classify`): it was a host projection, half of a
+  step, until 2026-12-03, and should now be negligible; that is not yet measured.
 - **Resolution is the first open question here.** The level-0 jet region has 0.15–0.4 d
   cells, about 0.03–0.07 d between Q6 nodes. Whether that resolves the shear-layer
   breakdown at Re 2000 is unknown. Run one member at Q5 as well as Q6 (or on the level-1

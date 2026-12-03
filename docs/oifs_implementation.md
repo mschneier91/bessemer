@@ -60,8 +60,12 @@ the largest CFL rate over the wind's history velocities.
   doesn't (see [the mass mismatch](#the-mass-mismatch)).
 - Dirichlet data separable in time, $u_D = s(t)\,g(x)$ (the deck's velocity conditions),
   has its shapes $g$ projected once per space; each RK stage scales them on the device by
-  the stage's factors. Other data is projected per stage on the host and only the imposed
-  values are moved (2026-10-17).
+  the stage's factors. A sum of such terms, $u_D = \sum_m s_m(t)\,g_m(x)$, is handled the
+  same way, the terms summed on the device (2026-12-03: the pipe inflow with its
+  perturbation is the parabola and six modes). Other data is projected per stage on the
+  host and only the imposed values are moved (2026-10-17): 29 projections of the whole
+  Dirichlet boundary per step at six substeps, which was half of a step on the FDA nozzle
+  before the perturbed inflow became a sum of terms.
 
 **Defaults under OIFS** (all automatic at the case level):
 - BDF3 (`time.order` auto = 0 → `Parameters::BdfOrder()`; human decision, 2026-10-09),

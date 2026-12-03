@@ -18,8 +18,11 @@
 //     (2 u_mean on the axis, zero at the wall, the flux u_mean pi R^2 by
 //     polar quadrature), its perturbation carries no net flux at any time,
 //     is bounded by eps u_mean sqrt(K), changes the field and follows its
-//     seed; on a box the unperturbed profile is separable in time and the
-//     perturbed one is not.
+//     seed; on a box the unperturbed profile is one separable term and the
+//     perturbed one a sum of them (the parabola and one per mode);
+//  B6 that sum: the projected shapes times their time factors reproduce the
+//     projected data on every Dirichlet dof to roundoff, during the ramp and
+//     after it, and so does the cached path the Stokes step takes.
 
 #include <gtest/gtest.h>
 
@@ -351,7 +354,8 @@ TEST(DeckBoundary, B5_PipeProfile)
    EXPECT_GT(dmax, 0.1 * 0.3 * 0.2);
    EXPECT_GT(seed_diff, 0.1 * 0.3 * 0.1);
 
-   // Separable without the perturbation, not with it.
+   // Separable either way: one term without the perturbation, the parabola
+   // and one term per mode with it.
    for (const incns::Parameters* p : {&plain, &pert})
    {
       auto mesh = incns::MakeCaseMesh(*p);
@@ -359,6 +363,119 @@ TEST(DeckBoundary, B5_PipeProfile)
       incns::BoundaryConditions bc(spaces.Velocity());
       incns::DeckBoundaryConditions db(*p, *mesh);
       db.Apply(bc, nullptr, true);
-      EXPECT_EQ(bc.DirichletIsSeparable(), p == &plain);
+      EXPECT_TRUE(bc.DirichletIsSeparable());
+      EXPECT_FALSE(bc.DirichletIsConstant());
+      EXPECT_EQ(bc.NumDirichletTerms(),
+                p == &plain ? 1 : 1 + incns::kPipePerturbationModes);
+   }
+}
+
+// B6 the perturbed pipe inflow as a sum of separable terms: the shapes
+// projected once and scaled by their time factors give the data that a
+// projection at that time gives, to roundoff, during the ramp and after it.
+// The perturbation is in it, the walls take no part in the further terms, and
+// the cached path the Stokes step takes gives the same values.
+TEST(DeckBoundary, B6_PerturbedPipeIsASumOfSeparableTerms)
+{
+   const std::string deck =
+      "equation: navier_stokes\nphysics:\n  nu: 0.01\n"
+      "mesh:\n  dim: 3\n  elements: [3, 3, 3]\n  lengths: [1, 1, 1]\n"
+      "  periodic: [false, false, false]\n"
+      "boundary_conditions:\n"
+      "  - {select: [zmin], type: velocity, profile: pipe, u_mean: 0.3, "
+      "radius: 0.5, center: [0.5, 0.5, 0.0], axis: [0.3, -0.2, 1.0], "
+      "perturbation: 0.1, perturbation_frequency: 2.0, perturbation_seed: 7, "
+      "time_profile: ramp, time_scale: 2.0}\n"
+      "  - {select: [xmin, xmax, ymin, ymax], type: no_slip}\n"
+      "  - {select: [zmax], type: outflow}\n";
+   const incns::Parameters p = incns::Parameters::LoadYAMLString(deck);
+   auto mesh = incns::MakeCaseMesh(p);
+   incns::MixedSpaces spaces(*mesh, 3, 2);
+   ParFiniteElementSpace& V = spaces.Velocity();
+   incns::BoundaryConditions bc(V);
+   incns::DeckBoundaryConditions db(p, *mesh);
+   db.Apply(bc, nullptr, true);
+   ASSERT_TRUE(bc.DirichletIsSeparable());
+   const int terms = bc.NumDirichletTerms();
+   ASSERT_EQ(terms, 1 + incns::kPipePerturbationModes);
+   ASSERT_EQ(bc.NumDirichlet(), 5); // the inflow and four walls
+   // The walls: constants, with no further terms.
+   for (int e = 1; e < 5; ++e)
+   {
+      EXPECT_EQ(bc.DirichletFactor(e, 0, 0.7), 1.0);
+      for (int m = 1; m < terms; ++m)
+      {
+         EXPECT_EQ(bc.DirichletFactor(e, m, 0.7), 0.0);
+      }
+   }
+   // The ramp is over at t = 2: the parabola's factor is 1 from there.
+   EXPECT_EQ(bc.DirichletFactor(0, 0, 2.5), 1.0);
+   EXPECT_LT(bc.DirichletFactor(0, 0, 0.4), 0.2);
+
+   // Every term's shapes and the entries, as true-dof vectors.
+   std::vector<Vector> gt(terms);
+   Vector et, ut;
+   ParGridFunction g(&V), entry(&V), u(&V);
+   for (int m = 0; m < terms; ++m)
+   {
+      g = 0.0;
+      entry = -1.0;
+      bc.ProjectDirichletShapes(g, entry, m);
+      g.GetTrueDofs(gt[m]);
+      if (m == 0) { entry.GetTrueDofs(et); }
+   }
+   const Array<int>& ess = bc.EssentialTrueDofs();
+   for (double t : {0.4, 1.3, 2.5, 7.9})
+   {
+      bc.SetTime(t);
+      u = 0.0;
+      bc.ProjectDirichlet(u);
+      u.GetTrueDofs(ut);
+      const double* E = et.HostRead();
+      const double* U = ut.HostRead();
+      // max |u_D|, max |sum - u_D|, max |parabola term - u_D|
+      double v[3] = {0.0, 0.0, 0.0};
+      int bad_entry = 0;
+      for (int i : ess)
+      {
+         const int e = static_cast<int>(E[i]);
+         if (e < 0 || e >= bc.NumDirichlet() || E[i] != e) { ++bad_entry; continue; }
+         double sum = 0.0;
+         for (int m = 0; m < terms; ++m)
+         {
+            sum += bc.DirichletFactor(e, m, t) * gt[m].HostRead()[i];
+         }
+         const double first = bc.DirichletFactor(e, 0, t) * gt[0].HostRead()[i];
+         v[0] = std::max(v[0], std::abs(U[i]));
+         v[1] = std::max(v[1], std::abs(sum - U[i]));
+         v[2] = std::max(v[2], std::abs(first - U[i]));
+      }
+      MPI_Allreduce(MPI_IN_PLACE, v, 3, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+      MPI_Allreduce(MPI_IN_PLACE, &bad_entry, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+      // The cached path (SeparableEssentialValues).
+      Vector sv;
+      bc.SeparableEssentialValues(sv);
+      ASSERT_EQ(sv.Size(), ess.Size());
+      const double* SV = sv.HostRead();
+      const int* ED = ess.HostRead();
+      double dmax = 0.0;
+      for (int k = 0; k < ess.Size(); ++k)
+      {
+         dmax = std::max(dmax, std::abs(SV[k] - U[ED[k]]));
+      }
+      MPI_Allreduce(MPI_IN_PLACE, &dmax, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+      if (Mpi::Root())
+      {
+         mfem::out << "[deck B6] t " << t << ": max |u_D| " << v[0]
+                   << ", max |sum of terms - u_D| " << v[1]
+                   << ", cached path " << dmax
+                   << ", the perturbation's part " << v[2] << "\n";
+      }
+      EXPECT_EQ(bad_entry, 0);
+      EXPECT_GT(v[0], 0.01);
+      EXPECT_LE(v[1], 1e-13 * v[0]);
+      EXPECT_LE(dmax, 1e-13 * v[0]);
+      // The modes are in the data: the parabola's term alone is not it.
+      EXPECT_GT(v[2], 1e-3 * v[0]);
    }
 }

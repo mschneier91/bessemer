@@ -1,5 +1,7 @@
 #include "bc/boundary_conditions.hpp"
 
+#include <algorithm>
+
 // The separable data's kernel must be compiled by nvcc in a CUDA build, or it
 // runs on the host while the data is on the device: see the nvcc TU list in
 // src/CMakeLists.txt.
@@ -30,6 +32,21 @@ void ScaleEntries(const Vector& fac, const Vector& shape, const Vector& entry,
    mfem::forall(n, [ = ] MFEM_HOST_DEVICE(int k)
    {
       U[k] = F[static_cast<int>(E[k])] * G[k];
+   });
+}
+
+// vals[k] += s_e(k) g(k): a further term of the same entries.
+void AddScaledEntries(const Vector& fac, const Vector& shape,
+                      const Vector& entry, Vector& vals)
+{
+   const int n = shape.Size();
+   const auto F = fac.Read();
+   const auto G = shape.Read();
+   const auto E = entry.Read();
+   auto U = vals.ReadWrite();
+   mfem::forall(n, [ = ] MFEM_HOST_DEVICE(int k)
+   {
+      U[k] += F[static_cast<int>(E[k])] * G[k];
    });
 }
 
@@ -230,29 +247,60 @@ bool BoundaryConditions::DirichletIsSeparable() const
    return true;
 }
 
-double BoundaryConditions::DirichletFactor(int e, double t) const
+int BoundaryConditions::NumDirichletTerms() const
+{
+   int n = 1;
+   for (const auto& entry : dirichlet_)
+   {
+      const auto* s = dynamic_cast<const SeparableVectorCoefficient*>(
+                         entry.second);
+      if (s) { n = std::max(n, s->NumTerms()); }
+   }
+   return n;
+}
+
+double BoundaryConditions::DirichletFactor(int e, int m, double t) const
 {
    MFEM_ASSERT(e >= 0 && e < NumDirichlet(),
                "BoundaryConditions: Dirichlet entry out of range");
    const auto* s = dynamic_cast<const SeparableVectorCoefficient*>(
                       dirichlet_[e].second);
-   return s ? s->TimeFactor(t) : 1.0;
+   if (!s) { return (m == 0) ? 1.0 : 0.0; }
+   return (m < s->NumTerms()) ? s->TimeFactor(m, t) : 0.0;
 }
 
 void BoundaryConditions::ProjectDirichletShapes(ParGridFunction& g,
-      ParGridFunction& entry) const
+      ParGridFunction& entry, int term) const
 {
    MFEM_VERIFY(DirichletIsSeparable(), "BoundaryConditions: the Dirichlet "
                "data is not separable in time");
+   MFEM_VERIFY(term >= 0 && term < NumDirichletTerms(), "BoundaryConditions: "
+               "Dirichlet term out of range");
    Array<int> marker(max_attr_);
    Vector id(vfes_.GetVDim());
+   Vector zero(vfes_.GetVDim());
+   zero = 0.0;
+   VectorConstantCoefficient none(zero);
    for (std::size_t e = 0; e < dirichlet_.size(); ++e)
    {
       marker = 0;
       marker[dirichlet_[e].first - 1] = 1;
       VectorCoefficient* c = dirichlet_[e].second;
       auto* s = dynamic_cast<SeparableVectorCoefficient*>(c);
-      g.ProjectBdrCoefficient(s ? s->Shape() : *c, marker);
+      if (term == 0)
+      {
+         g.ProjectBdrCoefficient(s ? s->Shape() : *c, marker);
+      }
+      else if (s && term < s->NumTerms())
+      {
+         g.ProjectBdrCoefficient(s->Shape(term), marker);
+      }
+      else
+      {
+         // The entry has no such term: zero, so that the last entry wins
+         // here as it does in the data.
+         g.ProjectBdrCoefficient(none, marker);
+      }
       // The same projection of the index: an average of equal whole
       // numbers, exact.
       id = static_cast<double>(e);
@@ -271,34 +319,44 @@ void BoundaryConditions::CacheShapes() const
    ParGridFunction g(&vfes_), entry(&vfes_);
    g.UseDevice(false);
    entry.UseDevice(false);
-   g = 0.0;
-   entry = -1.0;
-   ProjectDirichletShapes(g, entry);
    std::vector<int> ldof;
    TrueDofLocalDofs(vfes_, ess_tdofs_, ldof);
    const int n = static_cast<int>(ldof.size());
-   ess_shape_.SetSize(n);
-   ess_entry_.SetSize(n);
-   const double* gh = g.HostRead();
-   const double* eh = entry.HostRead();
-   double* sh = ess_shape_.HostWrite();
-   double* nh = ess_entry_.HostWrite();
-   for (int k = 0; k < n; ++k)
+   const int terms = NumDirichletTerms();
+   ess_shape_.resize(terms);
+   for (int m = 0; m < terms; ++m)
    {
-      sh[k] = gh[ldof[k]]; // GetTrueDofs' value: a copy of the local dof
-      nh[k] = eh[ldof[k]];
-      MFEM_VERIFY(nh[k] >= 0.0 && nh[k] < NumDirichlet(), "BoundaryConditions: "
-                  "a Dirichlet dof without a projected shape");
+      g = 0.0;
+      entry = -1.0;
+      ProjectDirichletShapes(g, entry, m);
+      ess_shape_[m].SetSize(n);
+      const double* gh = g.HostRead();
+      double* sh = ess_shape_[m].HostWrite();
+      // GetTrueDofs' value: a copy of the local dof.
+      for (int k = 0; k < n; ++k) { sh[k] = gh[ldof[k]]; }
+      ess_shape_[m].UseDevice(true);
+      if (m > 0) { continue; }
+      ess_entry_.SetSize(n);
+      const double* eh = entry.HostRead();
+      double* nh = ess_entry_.HostWrite();
+      for (int k = 0; k < n; ++k)
+      {
+         nh[k] = eh[ldof[k]];
+         MFEM_VERIFY(nh[k] >= 0.0 && nh[k] < NumDirichlet(),
+                     "BoundaryConditions: a Dirichlet dof without a "
+                     "projected shape");
+      }
+      ess_entry_.UseDevice(true);
    }
-   ess_shape_.UseDevice(true);
-   ess_entry_.UseDevice(true);
    shape_seq_ = vfes_.GetSequence();
 }
 
-const Vector& BoundaryConditions::EssentialShapes() const
+const Vector& BoundaryConditions::EssentialShapes(int term) const
 {
    CacheShapes();
-   return ess_shape_;
+   MFEM_VERIFY(term >= 0 && term < static_cast<int>(ess_shape_.size()),
+               "BoundaryConditions: Dirichlet term out of range");
+   return ess_shape_[term];
 }
 
 const Vector& BoundaryConditions::EssentialEntries() const
@@ -311,17 +369,28 @@ void BoundaryConditions::SeparableEssentialValues(Vector& vals) const
 {
    CacheShapes();
    const int ne = NumDirichlet();
+   const int terms = static_cast<int>(ess_shape_.size());
    fac_.UseDevice(true);
    fac_.SetSize(ne);
-   double* f = fac_.HostWrite();
-   for (int e = 0; e < ne; ++e)
-   {
-      // Each coefficient's own time: what ProjectDirichlet() would evaluate.
-      auto* s = dynamic_cast<SeparableVectorCoefficient*>(dirichlet_[e].second);
-      f[e] = s ? s->TimeFactor(s->GetTime()) : 1.0;
-   }
    vals.UseDevice(true);
-   bckernels::ScaleEntries(fac_, ess_shape_, ess_entry_, vals);
+   for (int m = 0; m < terms; ++m)
+   {
+      double* f = fac_.HostWrite();
+      for (int e = 0; e < ne; ++e)
+      {
+         // Each coefficient's own time: what ProjectDirichlet() would
+         // evaluate.
+         f[e] = DirichletFactor(e, m, dirichlet_[e].second->GetTime());
+      }
+      if (m == 0)
+      {
+         bckernels::ScaleEntries(fac_, ess_shape_[0], ess_entry_, vals);
+      }
+      else
+      {
+         bckernels::AddScaledEntries(fac_, ess_shape_[m], ess_entry_, vals);
+      }
+   }
 }
 
 void BoundaryConditions::SetTime(double t)

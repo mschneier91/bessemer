@@ -227,9 +227,15 @@ Every run ended with status ok at t = 300, with no rejected step in its last seg
 earlier segments' summaries were overwritten) and six OIFS substeps per step. Peak device
 memory in each run's last segment: 12.6 GiB (Q3, no perturbation) and 23.7 GiB (Q4). The
 perturbed Q3 run took twice the time per step of the unperturbed one at the same step count
-and iterations; not profiled (the perturbed inflow is projected at every use, the
-unperturbed one is cached). The eleven jobs ran 92.4 GPU hours in all. The summaries'
-divergence norm at t = 300 is 0.74, 0.72 and 0.60.
+and iterations. The runs' profiles show why: the perturbed inflow was handed to the solver
+as a general function, and its data was projected over the whole Dirichlet boundary on the
+host 29 times per step (25 OIFS stages, 3 for a check that the data is static, 1 for the
+Stokes solve), 35 ms each at Q3 and 83 ms at Q4. That was 1.02 s of the Q3 run's 2.04 s per
+step and 2.40 s of the Q4 run's 4.76 s, about 40 of the 92.4 GPU hours (the last segments'
+profiles). Since 2026-12-03 the perturbed inflow is a sum of seven separable terms, whose
+shapes are projected once and scaled on the device like the unperturbed profile; these runs
+were made before that, and the new path is not yet timed on a GPU. The eleven jobs ran 92.4
+GPU hours in all. The summaries' divergence norm at t = 300 is 0.74, 0.72 and 0.60.
 
 FDA's `SE_exp_6500.zip`: five labs' PIV, four labs' wall pressures. Its flow rate gives
 U = 5.3859 m/s and ρU² = 30,632 Pa. Statistics are averaged over t = 100 to 300; the

@@ -43,6 +43,21 @@ void ScaleShapes(const Vector& fac, const Vector& shape, const Vector& entry,
    });
 }
 
+// vals[j] += s_e(j) g(j): a further term of separable data (no weight yet).
+void AddScaledShapes(const Vector& fac, const Vector& shape,
+                     const Vector& entry, Vector& vals)
+{
+   const int n = shape.Size();
+   const auto F = fac.Read();
+   const auto G = shape.Read();
+   const auto E = entry.Read();
+   auto U = vals.ReadWrite();
+   mfem::forall(n, [ = ] MFEM_HOST_DEVICE(int j)
+   {
+      U[j] += F[static_cast<int>(E[j])] * G[j];
+   });
+}
+
 // flag[idx[j]] = 1 (duplicates write the same value).
 void SetFlags(const Array<int>& idx, Vector& flag)
 {
@@ -547,12 +562,33 @@ void OifsAdvector::SetDirichlet(double s, double weight, Vector& phi)
    {
       // Separable data: the projected shapes scaled by their entries' time
       // factors, on the device -- s_e(s) g, then the weight, as the projected
-      // data would be (exactly where s_e = 1). No projection, no collective.
+      // data would be (with one term exactly where s_e = 1). No projection,
+      // no collective.
       const int ne = bc_.NumDirichlet();
       bd_fac_.SetSize(ne);
       double* fh = bd_fac_.HostWrite();
       for (int e = 0; e < ne; ++e) { fh[e] = bc_.DirichletFactor(e, s); }
-      oifsbc::ScaleShapes(bd_fac_, bd_shape_, bd_entry_, weight, bd_vals_);
+      if (bd_more_shape_.empty())
+      {
+         oifsbc::ScaleShapes(bd_fac_, bd_shape_, bd_entry_, weight, bd_vals_);
+      }
+      else
+      {
+         // A sum of terms (the perturbed pipe inflow): the first as above
+         // without the weight, the others added, then the weight.
+         oifsbc::ScaleShapes(bd_fac_, bd_shape_, bd_entry_, 1.0, bd_vals_);
+         for (std::size_t m = 0; m < bd_more_shape_.size(); ++m)
+         {
+            fh = bd_fac_.HostWrite();
+            for (int e = 0; e < ne; ++e)
+            {
+               fh[e] = bc_.DirichletFactor(e, static_cast<int>(m) + 1, s);
+            }
+            oifsbc::AddScaledShapes(bd_fac_, bd_more_shape_[m], bd_entry_,
+                                    bd_vals_);
+         }
+         bd_vals_ *= weight;
+      }
       phi.SetSubVector(imposed_, bd_vals_);
       return;
    }
@@ -747,6 +783,14 @@ void OifsAdvector::AdvectImpl(const std::vector<const Vector*>& wind,
          // at every stage (SetDirichlet).
          bc_.EssentialShapes().GetSubVector(imposed_pos_, bd_shape_);
          bc_.EssentialEntries().GetSubVector(imposed_pos_, bd_entry_);
+         // Further terms (a sum of separable terms): their shapes as well.
+         bd_more_shape_.resize(bc_.NumDirichletTerms() - 1);
+         for (std::size_t m = 0; m < bd_more_shape_.size(); ++m)
+         {
+            bd_more_shape_[m].UseDevice(true);
+            const Vector& g = bc_.EssentialShapes(static_cast<int>(m) + 1);
+            g.GetSubVector(imposed_pos_, bd_more_shape_[m]);
+         }
          bd_static_valid_ = false;
          bd_sep_ = true;
       }

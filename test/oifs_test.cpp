@@ -12,7 +12,8 @@
 //     (11) / 0.072 (9); with the consistent BDF mass 0.085 / 0.079; BDF2 +
 //     consistent mass was 0.164 / 0.204 (its trajectory error at steps 4-8x
 //     larger);
-//  O3 hanging nodes, and O4 boundary data separable in time (below).
+//  O3 hanging nodes, O4 boundary data separable in time and O5 a sum of
+//     separable terms (below).
 
 #include <gtest/gtest.h>
 
@@ -400,4 +401,103 @@ TEST(Oifs, O4_SeparableInflowMatchesTheProjection)
       if (sine) { EXPECT_LE(v[0], 1e-13 * v[1]); }
       else { EXPECT_EQ(v[0], 0.0); }
    }
+}
+
+// O5 a sum of separable terms: the pipe inflow with its perturbation (the
+// parabola and six modes, each a shape times a time factor, all ramped) on a
+// box, a uniform wind through the inflow face. The deck's coefficient gives
+// the substeps its shapes, projected once and scaled at every stage; the same
+// data as a plain function coefficient is projected at every stage. The two
+// advected fields agree to roundoff.
+TEST(Oifs, O5_PerturbedPipeInflowMatchesTheProjection)
+{
+   const incns::Parameters p = incns::Parameters::LoadYAMLString(
+                                  "equation: navier_stokes\nphysics:\n  nu: 0.01\n"
+                                  "mesh:\n  dim: 3\n  elements: [2, 2, 2]\n"
+                                  "  lengths: [1, 1, 1]\n"
+                                  "  periodic: [false, false, false]\n"
+                                  "boundary_conditions:\n"
+                                  "  - {select: [zmin], type: velocity, profile: pipe, "
+                                  "u_mean: 0.3, radius: 0.5, center: [0.5, 0.5, 0.0], "
+                                  "axis: [0.0, 0.0, 1.0], perturbation: 0.1, "
+                                  "perturbation_frequency: 2.0, perturbation_seed: 7, "
+                                  "time_profile: ramp, time_scale: 2.0}\n"
+                                  "  - {select: [xmin, xmax, ymin, ymax], type: no_slip}\n"
+                                  "  - {select: [zmax], type: outflow}\n");
+   incns::RuleBook rules; // before the mesh (rule-keyed caches)
+   auto mesh = incns::MakeCaseMesh(p);
+   incns::MixedSpaces spaces(*mesh, 3, 2);
+   ParFiniteElementSpace& V = spaces.Velocity();
+   incns::BoundaryConditions bc_sep(V);
+   incns::DeckBoundaryConditions deck(p, *mesh);
+   deck.Apply(bc_sep, nullptr, true);
+   // The deck's formula as a plain coefficient, the entries in the deck's
+   // order (the last wins where they meet).
+   const incns::BcSpec spec = p.boundary_conditions[0];
+   VectorFunctionCoefficient inflow(3, [spec](const Vector & x, double t,
+                                    Vector & u)
+   {
+      incns::PipeVelocity(spec, x, t, u);
+      const double r = std::sin(0.5 * M_PI * t / 2.0);
+      u *= (t >= 2.0) ? 1.0 : r * r;
+   });
+   incns::BoundaryConditions bc_plain(V);
+   bc_plain.AddVelocityDirichlet(incns::NamedBoundaryAttribute(p, *mesh, "zmin"),
+                                 inflow);
+   for (const char* wall : {"xmin", "xmax", "ymin", "ymax"})
+   {
+      bc_plain.AddNoSlip(incns::NamedBoundaryAttribute(p, *mesh, wall));
+   }
+   bc_plain.AddOutflow(incns::NamedBoundaryAttribute(p, *mesh, "zmax"));
+   ASSERT_TRUE(bc_sep.DirichletIsSeparable());
+   ASSERT_EQ(bc_sep.NumDirichletTerms(), 1 + incns::kPipePerturbationModes);
+   ASSERT_FALSE(bc_plain.DirichletIsSeparable());
+
+   // A uniform wind along z: in through zmin, out through zmax.
+   Vector wz(3);
+   wz = 0.0;
+   wz(2) = 0.3;
+   VectorConstantCoefficient uniform(wz);
+   ParGridFunction g(&V);
+   g.ProjectCoefficient(uniform);
+   Vector w0(V.GetTrueVSize());
+   g.GetTrueDofs(w0);
+   const std::deque<Vector> wind = {w0};
+   incns::StokesOperatorOptions mo;
+   mo.nu = 1.0;
+   mo.collocated_mass = true;
+   incns::StokesOperator blocks(spaces, rules, mo);
+   Vector phi[2];
+   int imposed[2] = {0, 0};
+   int substeps = 0;
+   for (int k : {0, 1})
+   {
+      incns::OifsAdvector adv(spaces, rules, k == 0 ? bc_sep : bc_plain, 0.5,
+                              blocks.Mass(), blocks.MassDiagonal());
+      // t in [1, 1.3]: inside the ramp, so every factor varies over the
+      // stages.
+      adv.AdvectWith(wind, {1.0}, {0.0, 1.0}, wind, {1.0}, 1.3, phi[k]);
+      imposed[k] = adv.ImposedDofs().Size();
+      substeps = adv.LastSubsteps();
+   }
+   EXPECT_EQ(imposed[0], imposed[1]);
+   int n_imposed = imposed[0];
+   MPI_Allreduce(MPI_IN_PLACE, &n_imposed, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+   EXPECT_GT(n_imposed, 0);
+   // The inflow's data reached the field: it is no longer the uniform wind.
+   Vector moved(phi[0]);
+   moved -= w0;
+   phi[1] -= phi[0];
+   double v[3] = {phi[1].Normlinf(), phi[0].Normlinf(), moved.Normlinf()};
+   MPI_Allreduce(MPI_IN_PLACE, v, 3, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+   if (Mpi::Root())
+   {
+      mfem::out << "[oifs O5] perturbed pipe inflow, " << substeps
+                << " substeps: max |sum of terms - projected| " << v[0]
+                << " (max |phi| " << v[1] << ", max |phi - wind| " << v[2]
+                << ")\n";
+   }
+   EXPECT_GT(v[1], 0.1);
+   EXPECT_GT(v[2], 0.01);
+   EXPECT_LE(v[0], 1e-12 * v[1]);
 }

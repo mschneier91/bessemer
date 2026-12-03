@@ -355,6 +355,9 @@ private:
    /// scales them per stage.
    bool bd_sep_ = false;      ///< This window scales the shapes per stage.
    mfem::Vector bd_shape_;    ///< The shapes on imposed_ (device).
+   /// The shapes of the data's further terms on imposed_ (device; empty
+   /// with one term per entry).
+   std::vector<mfem::Vector> bd_more_shape_;
    mfem::Vector bd_entry_;    ///< Their entries on imposed_ (device).
    mfem::Vector bd_fac_;      ///< The entries' time factors (scratch).
    /// The fallback's local dofs of imposed_ (DirichletValues; host).

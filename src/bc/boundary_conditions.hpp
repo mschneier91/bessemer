@@ -14,15 +14,18 @@ namespace incns
 {
 
 /**
- * @brief Velocity data separable in time, @f$ u_D(x, t) = s(t)\,g(x) @f$: the
- *        deck's velocity conditions (a constant or parabolic profile g,
- *        optionally ramped or modulated by s).
+ * @brief Velocity data separable in time: one term, @f$ u_D(x, t) = s(t)\,g(x)
+ *        @f$ (the deck's velocity conditions: a constant or parabolic profile
+ *        g, optionally ramped or modulated by s), or a sum of terms,
+ *        @f$ u_D = \sum_m s_m(t)\,g_m(x) @f$ (the perturbed pipe inflow: the
+ *        parabola and its modes; AddTerm()).
  *
  * Eval() is the data itself, exactly as the given function computes it.
- * TimeFactor() and Shape() expose s and g, so that the OIFS substeps project
- * g once and scale it at every RK stage instead of projecting the data
- * (OifsAdvector). The function must equal s(t) g(x) to roundoff, and exactly
- * where s(t) = 1.
+ * TimeFactor() and Shape() expose the s_m and g_m, so that the OIFS substeps
+ * and the Stokes step project the shapes once and scale them instead of
+ * projecting the data at every use (OifsAdvector,
+ * BoundaryConditions::SeparableEssentialValues()). The function must equal
+ * the sum of the terms to roundoff, and with one term exactly where s(t) = 1.
  */
 class SeparableVectorCoefficient : public mfem::VectorFunctionCoefficient
 {
@@ -30,30 +33,58 @@ public:
    /// The data u_D(x, t).
    using Function =
       std::function<void(const mfem::Vector&, double, mfem::Vector&)>;
-   /// The shape g(x).
+   /// A shape g(x).
    using ShapeFunction = std::function<void(const mfem::Vector&, mfem::Vector&)>;
-   /// The time factor s(t).
+   /// A time factor s(t).
    using Factor = std::function<double(double)>;
 
    /**
     * @param dim   Vector dimension.
     * @param f     The data.
-    * @param g     Its shape.
-    * @param s     Its time factor.
+    * @param g     Its (first) shape.
+    * @param s     That shape's time factor.
     */
    SeparableVectorCoefficient(int dim, Function f, ShapeFunction g, Factor s)
-      : mfem::VectorFunctionCoefficient(dim, std::move(f)),
-        shape_(dim, std::move(g)), factor_(std::move(s)) {}
+      : mfem::VectorFunctionCoefficient(dim, std::move(f))
+   {
+      AddTerm(std::move(g), std::move(s));
+   }
 
-   /// @return s(t).
-   double TimeFactor(double t) const { return factor_(t); }
+   /**
+    * @brief Add a term s(t) g(x): the data is the sum of all terms.
+    * @param g The term's shape.
+    * @param s Its time factor.
+    */
+   void AddTerm(ShapeFunction g, Factor s)
+   {
+      shape_.push_back(std::make_unique<mfem::VectorFunctionCoefficient>(
+                          GetVDim(), std::move(g)));
+      factor_.push_back(std::move(s));
+   }
 
-   /// @return The shape g as a coefficient (for projections).
-   mfem::VectorCoefficient& Shape() { return shape_; }
+   /// @return The number of terms (at least one).
+   int NumTerms() const { return static_cast<int>(factor_.size()); }
+
+   /// @return s(t) of the first term.
+   double TimeFactor(double t) const { return factor_[0](t); }
+
+   /**
+    * @param m Term, 0 <= m < NumTerms().
+    * @param t Time.
+    * @return s_m(t).
+    */
+   double TimeFactor(int m, double t) const { return factor_[m](t); }
+
+   /**
+    * @param m Term, 0 <= m < NumTerms().
+    * @return The shape g_m as a coefficient (for projections).
+    */
+   mfem::VectorCoefficient& Shape(int m = 0) { return *shape_[m]; }
 
 private:
-   mfem::VectorFunctionCoefficient shape_; ///< g.
-   Factor factor_;                         ///< s.
+   /// The shapes g_m.
+   std::vector<std::unique_ptr<mfem::VectorFunctionCoefficient>> shape_;
+   std::vector<Factor> factor_; ///< The time factors s_m.
 };
 
 /**
@@ -186,42 +217,71 @@ public:
    int NumDirichlet() const { return static_cast<int>(dirichlet_.size()); }
 
    /**
-    * @brief The time factor of Dirichlet entry @p e (separable data).
+    * @brief The most terms any Dirichlet entry has (separable data): 1 for
+    *        constants and one-term SeparableVectorCoefficients, more with a
+    *        sum of terms (the perturbed pipe inflow).
+    * @return At least 1.
+    */
+   int NumDirichletTerms() const;
+
+   /**
+    * @brief The time factor of Dirichlet entry @p e (separable data), its
+    *        first term's.
     * @param e Entry, 0 <= e < NumDirichlet().
     * @param t Time.
     * @return s(t) of its SeparableVectorCoefficient; 1 for a constant.
     */
-   double DirichletFactor(int e, double t) const;
+   double DirichletFactor(int e, double t) const
+   {
+      return DirichletFactor(e, 0, t);
+   }
 
    /**
-    * @brief Separable data (DirichletIsSeparable()): the shapes g projected
-    *        as ProjectDirichlet() projects the data -- attribute by attribute,
-    *        averaged over the boundary elements (and ranks) that share a dof,
-    *        the last entry winning -- and that entry's index at each dof. The
-    *        data at time t is then s_e(t) g there: exactly where s_e(t) = 1,
-    *        to roundoff otherwise (the projection averages s_e(t) g).
-    *        Collective.
-    * @param g     Receives the shapes on the Dirichlet boundary.
+    * @brief The time factor of term @p m of Dirichlet entry @p e (separable
+    *        data).
+    * @param e Entry, 0 <= e < NumDirichlet().
+    * @param m Term, 0 <= m < NumDirichletTerms().
+    * @param t Time.
+    * @return s_m(t) of its SeparableVectorCoefficient; for a constant 1
+    *         (m = 0); 0 for a term the entry does not have.
+    */
+   double DirichletFactor(int e, int m, double t) const;
+
+   /**
+    * @brief Separable data (DirichletIsSeparable()): the shapes g of one term
+    *        projected as ProjectDirichlet() projects the data -- attribute by
+    *        attribute, averaged over the boundary elements (and ranks) that
+    *        share a dof, the last entry winning -- and that entry's index at
+    *        each dof. The data at time t is then the sum over the terms of
+    *        s_e,m(t) g_m there: with one term exactly where s_e(t) = 1, to
+    *        roundoff otherwise (the projection averages the data). An entry
+    *        without the term projects zero. Collective.
+    * @param g     Receives the term's shapes on the Dirichlet boundary.
     * @param entry Receives the entry index (a whole number) there.
+    * @param term  Term, 0 <= term < NumDirichletTerms().
     */
    void ProjectDirichletShapes(mfem::ParGridFunction& g,
-                               mfem::ParGridFunction& entry) const;
+                               mfem::ParGridFunction& entry,
+                               int term = 0) const;
 
    /**
-    * @brief Separable data: the shapes on EssentialTrueDofs() (true-dof
-    *        values, as GetTrueDofs gives them), projected on first use and
-    *        again after the space changes (collective then). Device-usable.
+    * @brief Separable data: one term's shapes on EssentialTrueDofs()
+    *        (true-dof values, as GetTrueDofs gives them), projected on first
+    *        use and again after the space changes (collective then).
+    *        Device-usable.
+    * @param term Term, 0 <= term < NumDirichletTerms().
+    * @return The shapes, in the order of EssentialTrueDofs().
     */
-   const mfem::Vector& EssentialShapes() const;
+   const mfem::Vector& EssentialShapes(int term = 0) const;
    /// Their entries (whole numbers), as EssentialShapes().
    const mfem::Vector& EssentialEntries() const;
 
    /**
     * @brief Separable data (DirichletIsSeparable()) on EssentialTrueDofs() at
-    *        each coefficient's current time: s_e(t) g, from the shapes
-    *        projected once, on the device. The projected data exactly where
-    *        s_e = 1, to roundoff otherwise (ProjectDirichletShapes()).
-    *        Collective on first use.
+    *        each coefficient's current time: the sum over the terms of
+    *        s_e,m(t) g_m, from the shapes projected once, on the device. The
+    *        projected data to roundoff, and with one term exactly where
+    *        s_e = 1 (ProjectDirichletShapes()). Collective on first use.
     * @param vals Output, in the order of EssentialTrueDofs().
     */
    void SeparableEssentialValues(mfem::Vector& vals) const;
@@ -286,8 +346,8 @@ public:
 private:
    /// Recompute the essential true-dof list from the Dirichlet markers.
    void UpdateEssentialTrueDofs();
-   /// The shapes and entries on the essential true dofs (ess_shape_,
-   /// ess_entry_), unless current for the space's sequence.
+   /// Every term's shapes and the entries on the essential true dofs
+   /// (ess_shape_, ess_entry_), unless current for the space's sequence.
    void CacheShapes() const;
 
    mfem::ParFiniteElementSpace& vfes_; ///< Velocity space (borrowed).
@@ -311,9 +371,10 @@ private:
    mfem::Array<int> ess_tdofs_;        ///< Essential velocity true dofs.
    /// Zero velocity coefficient owned for no-slip walls (built on first use).
    std::unique_ptr<mfem::VectorConstantCoefficient> zero_coeff_;
-   /// Separable data on ess_tdofs_ (CacheShapes): shapes, entries; and the
-   /// entries' factors (scratch).
-   mutable mfem::Vector ess_shape_, ess_entry_, fac_;
+   /// Separable data on ess_tdofs_ (CacheShapes): each term's shapes.
+   mutable std::vector<mfem::Vector> ess_shape_;
+   mutable mfem::Vector ess_entry_; ///< ... and each dof's entry.
+   mutable mfem::Vector fac_;       ///< The entries' factors (scratch).
    mutable long shape_seq_ = -1; ///< Velocity-space sequence of the shapes.
 };
 
