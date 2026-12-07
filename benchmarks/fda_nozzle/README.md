@@ -8,12 +8,14 @@ FDA's PIV, pressure and blood-damage data:
 https://github.com/OSEL-DAM/CFD-and-Blood-Damage-Benchmarks (not fetched by
 `fetch_references.py` yet).
 
-**Status (2026-12-03):** stage 1 of [HANDOFF.md](HANDOFF.md) has run at Re 500 on A100s, at
+**Status (2026-12-07):** stage 1 of [HANDOFF.md](HANDOFF.md) has run at Re 500 on A100s, at
 Q3/Q2 and Q4/Q3 (Results below). Against FDA's Re 500 data the velocities fall within or
 close to the five labs' spread; the wall pressure differs from the experiment as every
 code's in FDA's study did. Three pilot runs at Re 6500 (Q3/Q2 and Q4/Q3, the level-0 mesh,
 the laminar inflow) do **not** match FDA's data: the throat centreline is 1.5 to 5 % below
-every lab and the jet breaks down too early ("Re 6500 pilots" below). Not run: Re 500 at
+every lab and the jet breaks down too early ("Re 6500 pilots" below). A fourth Q3 run with
+a 15 % inlet perturbation leaves the throat unchanged ("A strong inlet perturbation"
+below). Not run: Re 500 at
 the defaults (Q6/Q5; a 24-step probe only), the Re 2000 inflow sweep and the Re 6500
 p-ladder of the handoff (the level-1 mesh, Q6).
 
@@ -234,7 +236,8 @@ Stokes solve), 35 ms each at Q3 and 83 ms at Q4. That was 1.02 s of the Q3 run's
 step and 2.40 s of the Q4 run's 4.76 s, about 40 of the 92.4 GPU hours (the last segments'
 profiles). Since 2026-12-03 the perturbed inflow is a sum of seven separable terms, whose
 shapes are projected once and scaled on the device like the unperturbed profile; these runs
-were made before that, and the new path is not yet timed on a GPU. The eleven jobs ran 92.4
+were made before that. With it a perturbed Q3 run takes 1.00 s per step, the unperturbed
+run's time ("A strong inlet perturbation" below). The eleven jobs ran 92.4
 GPU hours in all. The summaries' divergence norm at t = 300 is 0.74, 0.72 and 0.60.
 
 FDA's `SE_exp_6500.zip`: five labs' PIV, four labs' wall pressures. Its flow rate gives
@@ -281,9 +284,13 @@ Centreline axial velocity, in U:
   shown to be converged either.
 - **The jet statistics are not converged in time.** The Q4 run's halves differ by 0.071 at
   z = 6, 0.064 at 8, 0.029 at 10 and 0.023 at 20, as much as the distance from the labs.
-- **No effect of the 1 % perturbation is shown.** The two Q3 runs differ by at most 0.039
-  on the centreline (z = 10), inside the scatter of their own halves (0.044 and 0.123
-  there). The jet breaks down without the perturbation.
+- **No effect of the 1 % perturbation is shown, and it was too weak to be a test.** The two
+  Q3 runs differ by at most 0.039 on the centreline (z = 10), inside the scatter of their
+  own halves (0.044 and 0.123 there). The jet breaks down without the perturbation. Each
+  of the six modes has 0.4 % of the inlet's mean velocity (4.5e-4 U), their wavelengths at
+  the inlet's mean speed are 0.11 to 0.67 d on axial cells of 1 d, and the axial
+  fluctuation upstream of the throat is the same with and without it ("A strong inlet
+  perturbation" below).
 
 Radial profiles of the axial velocity, the Q4 run (each lab's two sides averaged, 20 radii
 per station, "inside" as at Re 500; the flux is the profile's integral over the nominal
@@ -336,11 +343,59 @@ values are interpolated between its axial wall bins:
   0.009 of it at the four taps between; the Q3 runs are inside at five (no perturbation)
   and four (1 %) of those six taps and within 0.003 at the others.
 
+**A strong inlet perturbation (15 %), Q3/Q2** (recorded 2026-12-07; human: "wait what do
+we think is going on with the throat part?", "Yes, submit both", "Yes, record them"). One
+more run, to test whether disturbances at the inlet change the throat: the Q3 1 % deck with
+`perturbation: 0.15` and `perturbation_frequency: 0.1`, `t_final: 200`, statistics from
+t = 120. Each mode then has 6.1 % of the inlet's mean velocity (6.8e-3 U) and a wavelength
+of 1.1 to 6.7 d at the inlet's mean speed; the inflow never reverses. NCSA Delta, one A100,
+the CUDA build of main f00cec5, one job (5.6 h): status ok at t = 200, 19,977 steps, no
+rejected step, 10.9 outer iterations and six OIFS substeps per step, dt 0.0054 to 0.0139
+after t = 120, peak device memory 13.2 GiB, divergence norm 0.68 at the end.
+
+- **The separable inflow on a GPU: 1.00 s per step**, against 2.04 s for the 1 % pilot
+  before it and 1.00 s for the unperturbed pilot (same mesh, orders and iterations). It is
+  the first GPU run of that path.
+- **The throat does not change.** Centreline 1.202, 1.241 and 1.262 at z = -5, -2 and 0,
+  the pilots' values to 0.001, in both halves of the window (t = 120 to 160, 160 to 200);
+  0.222 at z = -22. The wall pressure is within 0.007 of the 1 % pilot's at every tap
+  (0.213 at z = -10, 0.069 at z = -7.5).
+- **The disturbance decays in the inlet pipe.** Largest axial RMS fluctuation over a
+  station's profile, in U:
+
+  | z | Q3, no perturbation | Q3, 1 % | Q3, 15 % | Q4, 1 % |
+  |---|---|---|---|---|
+  | -22 | 1.38e-3 | 1.38e-3 | 4.51e-3 | |
+  | -16 | 2.64e-3 | 2.64e-3 | 4.29e-3 | |
+  | -12 (cone) | 1.71e-3 | 1.73e-3 | 3.00e-3 | |
+  | -5 (throat) | 1.00e-2 | 9.96e-3 | 2.55e-2 | 4.32e-2 |
+
+  The inlet pipe stays laminar with its parabolic mean profile (its Reynolds number is
+  2167, and it is 12 d = 4 D long), so the labs' blunter inlet profile (0.169 to 0.207 on
+  the centreline) is not reproduced by perturbing a laminar inflow.
+- **The jet moves toward the Q4 run.** Centreline at z = 6, 8, 10, 12, 15 and 20: 1.079,
+  0.737, 0.420, 0.290, 0.137 and 0.114 (first / second half: 1.069 / 1.089, 0.727 / 0.746,
+  0.414 / 0.426, 0.275 / 0.304, 0.144 / 0.131, 0.109 / 0.119). At z = 6, 8 and 12 both
+  halves are above every half window of the two Q3 pilots (at most 1.043, 0.705 and 0.227)
+  and the run's means are within 0.02 of the Q4 run's (1.071, 0.742, 0.272). Against the
+  labs: 6.4 %
+  below the lowest at z = 6, inside at 8, 7.9 % below at 10, 3.1 % above the highest at 12,
+  7.7 and 8.5 % below at 15 and 20; inside at 1 of 15 points. The window is 80 time units
+  against the pilots' 200, so this is not a converged difference.
+
+What it does not establish: why the labs' throat core is higher. Resolution (Q3 to Q4) and
+inlet disturbances of this kind are ruled out as the cause in these runs. The labs' core
+is nearly flat along the throat (1.26 to 1.30 at z = -5, -2 and 0 in four labs) where the
+run's rises (1.20 to 1.26), and their wall pressure reaches the throat's level at its
+entrance; both would fit a thicker, turbulent or transitional wall layer in the experiment,
+but that is a reading, not a result. A turbulent inflow (a precursor or recycled pipe flow)
+would test it; bessemer has none.
+
 What these runs do not establish: they are pilots on one mesh, at two orders, with a
 laminar inflow, and the jet statistics differ between their halves. They do not separate
-the resolution from the inflow as the cause of the throat and jet differences: Q3 to Q4
-leaves the throat unchanged, and the 1 % perturbation shows no effect, but a turbulent or
-measured inlet profile was not tried and neither was the level-1 mesh or Q6. The outlet
+the resolution from the inflow as the cause of the jet differences. Q3 to Q4 and the
+perturbed laminar inflows (1 % and 15 %) leave the throat unchanged, but a turbulent or
+measured inlet profile was not tried and neither was the level-1 mesh, Q5 or Q6. The outlet
 length (z = 30) was not checked at this Reynolds number. Not compared: FDA's Reynolds
 stresses (the run's are sampled, but which component and scaling FDA's files hold was not
 verified) and its wall shear stress data. The comparison scripts and the FDA data are not

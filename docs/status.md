@@ -4,10 +4,40 @@ The living handoff log: where the project stands, what was decided (dated, with 
 decided), and what is open. The maintainer and their agents update it as work lands.
 Rules and design live in [developing.md](developing.md); this file is the *state*.
 
-## Where development left off (2026-12-03)
+## Where development left off (2026-12-07)
 
 Keep this section short and current: whoever stops working updates it (AGENTS.md rule 8).
 The dated log below keeps the history.
+
+**FDA nozzle at Re 6500: a 15 % inlet perturbation does not move the throat (2026-12-07;
+human: "wait what do we think is going on with the throat part?", "Yes, submit both", "Yes,
+record them").** NCSA Delta, one A100, the CUDA build of main f00cec5; running a case, no
+code change. The Q3/Q2 pilot deck with `perturbation: 0.15`, `perturbation_frequency: 0.1`,
+to t = 200, statistics from t = 120. Tables:
+[benchmarks/fda_nozzle/README.md](../benchmarks/fda_nozzle/README.md), "A strong inlet
+perturbation".
+- Status ok, 19,977 steps at **1.00 s per step**: the first GPU run of the separable inflow
+  below (2.04 s per step before it, 1.00 s unperturbed).
+- Throat centreline 1.202, 1.241, 1.262 at z = -5, -2, 0: the pilots' values to 0.001. Wall
+  pressure within 0.007 of the 1 % pilot's.
+- The disturbance decays in the laminar inlet pipe (largest axial RMS fluctuation 4.5e-3 U
+  at z = -22, 3.0e-3 at -12, against 1.4e-3 and 1.7e-3 without it); the inlet's mean
+  profile stays parabolic. The pilots' 1 % perturbation was too weak to be a test (each
+  mode 4.5e-4 U, wavelengths under the inlet's axial cell size).
+- The jet's centreline at z = 6, 8 and 12 is above both Q3 pilots in both half windows and
+  its means are within 0.02 of the Q4 pilot's; the window is 80 time units, so not a
+  converged difference.
+- So in these runs neither the order (Q3 to Q4) nor a perturbed laminar inflow explains the
+  throat's 1.4 to 4.9 % deficit. A reading, not a result: the experiment's throat wall
+  layer is turbulent or transitional. Testing it needs a turbulent inflow (precursor or
+  recycling), which bessemer does not have.
+- **In flight:** Re 6500 at Q5/Q4 on the same mesh (21.1M velocity DOFs, two A100s, 1 %
+  perturbation, to t = 300), Delta job 25078251, queued 2026-12-07 with a 48 h limit; the
+  deck (`re6500_q5_eps0p01`) is in the Delta checkout's `runs/fda_nozzle/decks/`. It is for
+  the jet; the pilots give no reason to expect it to change the throat.
+- **Not done:** a turbulent or measured inlet profile, the level-1 mesh, Q6, the outlet
+  length at this Reynolds number, Re 2000. The Re 6500 decks, FDA's data and the comparison
+  scripts are not in the repo.
 
 **The perturbed pipe inflow is a sum of separable terms (2026-12-03, branch
 `pipe-inflow-separable`; human: "can we figure out why the perturbation is making each
@@ -30,12 +60,12 @@ was 1.02 of 2.04 s per step at Q3 and 2.40 of 4.76 s at Q4. The fix:
   path equal the projected data to 1e-13 during and after the ramp), new `oifs_test` O5
   (the substeps with the deck's inflow equal those with the same data projected per
   stage, to 1e-12).
-- **Not verified here:** written on the Mac, which has no build tree. The six changed
-  sources and tests pass a syntax-only check there (Apple clang through the Spack Open MPI
-  wrapper, against an older MFEM develop install, nothing built or run), and astyle 3.4.11
-  (Delta's) leaves them unchanged. CI is the first build and test run. No GPU run and no
-  timing: that the perturbed step now costs what the unperturbed one does is expected, not
-  measured. Doxygen not run here (CI).
+- **Verified since** (it was written on the Mac, which has no build tree): CI passed on
+  main f00cec5 (style, the `-Werror` build, Doxygen, the fast tier with the new tests, the
+  Python tests). On Delta the CUDA build of f00cec5 passes `deck_boundary_test` and
+  `oifs_test` at np 1 on an A100 (job 24913236, 2026-12-04), and a perturbed Re 6500 Q3
+  run steps at 1.00 s, the unperturbed run's time (the entry above). Not run on a GPU: the
+  two tests at np 2, the rest of the fast tier on this commit.
 - Seen on the way, not changed: with that older MFEM, Apple clang reports
   `-Winconsistent-missing-override` in `src/operators/pa_operator.hpp` (main has it too).
 

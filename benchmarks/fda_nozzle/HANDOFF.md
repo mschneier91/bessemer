@@ -19,7 +19,8 @@ state its resources, walltime and cost and get Mike's yes in your session.
   time, which is the cached fast path. With one it was projected on the host at every
   solve and every OIFS stage, half of a step in the Re 6500 pilots; since 2026-12-03 it
   is a sum of seven separable terms on the same fast path (`deck_boundary_test` B6,
-  `oifs_test` O5; not yet timed on a GPU).
+  `oifs_test` O5; on an A100 a perturbed Re 6500 Q3 run takes 1.00 s per step, the
+  unperturbed run's time, against 2.04 s before).
 - **benchmarks/fda_nozzle/**: the mesh script (`fda_nozzle_mesh.py`, gmsh), a 148-hex
   test mesh (`fda_nozzle_tiny.msh`), four decks, `run.sbatch` (Delta header; Bridges-2
   header in its comments), README.md, this file.
@@ -154,7 +155,8 @@ needs inflow eddies) and Jain 2020 (LBM: doesn't).
 - First member alone (eps = 0.01): check that the flow is unsteady and that the half-window
   comparison converges. Check the profile for the perturbed inflow's cost (the `oifs`
   regions `oifs::dirichlet` and `oifs::classify`): it was a host projection, half of a
-  step, until 2026-12-03, and should now be negligible; that is not yet measured.
+  step, until 2026-12-03. Measured since at Re 6500, Q3: the perturbed step costs what the
+  unperturbed one does (README.md, "A strong inlet perturbation").
 - **Resolution is the first open question here.** The level-0 jet region has 0.15–0.4 d
   cells, about 0.03–0.07 d between Q6 nodes. Whether that resolves the shear-layer
   breakdown at Re 2000 is unknown. Run one member at Q5 as well as Q6 (or on the level-1
