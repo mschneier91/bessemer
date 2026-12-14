@@ -12,8 +12,8 @@
 //     (11) / 0.072 (9); with the consistent BDF mass 0.085 / 0.079; BDF2 +
 //     consistent mass was 0.164 / 0.204 (its trajectory error at steps 4-8x
 //     larger);
-//  O3 hanging nodes, O4 boundary data separable in time and O5 a sum of
-//     separable terms (below).
+//  O3 hanging nodes, O4 boundary data separable in time, O5 a sum of
+//     separable terms and O6 the same with synthetic turbulence (below).
 
 #include <gtest/gtest.h>
 
@@ -403,13 +403,16 @@ TEST(Oifs, O4_SeparableInflowMatchesTheProjection)
    }
 }
 
-// O5 a sum of separable terms: the pipe inflow with its perturbation (the
-// parabola and six modes, each a shape times a time factor, all ramped) on a
-// box, a uniform wind through the inflow face. The deck's coefficient gives
-// the substeps its shapes, projected once and scaled at every stage; the same
-// data as a plain function coefficient is projected at every stage. The two
-// advected fields agree to roundoff.
-TEST(Oifs, O5_PerturbedPipeInflowMatchesTheProjection)
+namespace
+{
+// A pipe inflow that is a sum of separable terms (each a shape times a time
+// factor, all ramped) on a box, a uniform wind through the inflow face. The
+// deck's coefficient gives the substeps its shapes, projected once and scaled
+// at every stage; the same data as a plain function coefficient is projected
+// at every stage. The two advected fields agree to roundoff. @a extra: the
+// inflow's further deck keys; @a terms: the number of terms they make.
+void ExpectPipeInflowMatchesTheProjection(const std::string& extra, int terms,
+                                          const char* tag)
 {
    const incns::Parameters p = incns::Parameters::LoadYAMLString(
                                   "equation: navier_stokes\nphysics:\n  nu: 0.01\n"
@@ -419,9 +422,8 @@ TEST(Oifs, O5_PerturbedPipeInflowMatchesTheProjection)
                                   "boundary_conditions:\n"
                                   "  - {select: [zmin], type: velocity, profile: pipe, "
                                   "u_mean: 0.3, radius: 0.5, center: [0.5, 0.5, 0.0], "
-                                  "axis: [0.0, 0.0, 1.0], perturbation: 0.1, "
-                                  "perturbation_frequency: 2.0, perturbation_seed: 7, "
-                                  "time_profile: ramp, time_scale: 2.0}\n"
+                                  "axis: [0.0, 0.0, 1.0], " + extra +
+                                  ", time_profile: ramp, time_scale: 2.0}\n"
                                   "  - {select: [xmin, xmax, ymin, ymax], type: no_slip}\n"
                                   "  - {select: [zmax], type: outflow}\n");
    incns::RuleBook rules; // before the mesh (rule-keyed caches)
@@ -433,11 +435,11 @@ TEST(Oifs, O5_PerturbedPipeInflowMatchesTheProjection)
    deck.Apply(bc_sep, nullptr, true);
    // The deck's formula as a plain coefficient, the entries in the deck's
    // order (the last wins where they meet).
-   const incns::BcSpec spec = p.boundary_conditions[0];
-   VectorFunctionCoefficient inflow(3, [spec](const Vector & x, double t,
+   const incns::PipeInflow pipe(p.boundary_conditions[0]);
+   VectorFunctionCoefficient inflow(3, [&pipe](const Vector & x, double t,
                                     Vector & u)
    {
-      incns::PipeVelocity(spec, x, t, u);
+      pipe.Velocity(x, t, u);
       const double r = std::sin(0.5 * M_PI * t / 2.0);
       u *= (t >= 2.0) ? 1.0 : r * r;
    });
@@ -450,7 +452,7 @@ TEST(Oifs, O5_PerturbedPipeInflowMatchesTheProjection)
    }
    bc_plain.AddOutflow(incns::NamedBoundaryAttribute(p, *mesh, "zmax"));
    ASSERT_TRUE(bc_sep.DirichletIsSeparable());
-   ASSERT_EQ(bc_sep.NumDirichletTerms(), 1 + incns::kPipePerturbationModes);
+   ASSERT_EQ(bc_sep.NumDirichletTerms(), terms);
    ASSERT_FALSE(bc_plain.DirichletIsSeparable());
 
    // A uniform wind along z: in through zmin, out through zmax.
@@ -492,7 +494,8 @@ TEST(Oifs, O5_PerturbedPipeInflowMatchesTheProjection)
    MPI_Allreduce(MPI_IN_PLACE, v, 3, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
    if (Mpi::Root())
    {
-      mfem::out << "[oifs O5] perturbed pipe inflow, " << substeps
+      mfem::out << "[oifs " << tag << "] pipe inflow, " << terms << " terms, "
+                << substeps
                 << " substeps: max |sum of terms - projected| " << v[0]
                 << " (max |phi| " << v[1] << ", max |phi - wind| " << v[2]
                 << ")\n";
@@ -500,4 +503,24 @@ TEST(Oifs, O5_PerturbedPipeInflowMatchesTheProjection)
    EXPECT_GT(v[1], 0.1);
    EXPECT_GT(v[2], 0.01);
    EXPECT_LE(v[0], 1e-12 * v[1]);
+}
+} // namespace
+
+// O5 a sum of separable terms: the pipe inflow with its perturbation (the
+// parabola and six modes).
+TEST(Oifs, O5_PerturbedPipeInflowMatchesTheProjection)
+{
+   ExpectPipeInflowMatchesTheProjection(
+      "perturbation: 0.1, perturbation_frequency: 2.0, perturbation_seed: 7",
+      1 + incns::kPipePerturbationModes, "O5");
+}
+
+// O6 the pipe inflow with a tabulated mean and synthetic turbulence (two
+// terms per mode, all three velocity components).
+TEST(Oifs, O6_TurbulentPipeInflowMatchesTheProjection)
+{
+   ExpectPipeInflowMatchesTheProjection(
+      "mean_profile: [[0.0, 2.0], [0.5, 1.9], [0.8, 1.4], [1.0, 0.0]], "
+      "turbulence_intensity: 0.1, turbulence_length: 0.2, "
+      "turbulence_modes: 8, turbulence_seed: 3", 1 + 2 * 8, "O6");
 }

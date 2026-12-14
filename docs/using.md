@@ -52,7 +52,14 @@ physical-group names (more with `mesh.boundary_names`). A constant or parabolic 
 is given right in the deck, optionally ramped or sine-modulated in time; in 3D the
 parabolic profile is a product of parabolas in y and z, and `profile: pipe` gives
 Poiseuille flow in a circular pipe (centre, axis, radius, bulk velocity), optionally with
-travelling perturbations for transition studies (benchmarks/fda_nozzle). Every real
+travelling perturbations for transition studies (benchmarks/fda_nozzle). The pipe's mean
+profile can instead be a table over the radius (`mean_profile`, a measured profile, scaled
+to the bulk velocity), and `turbulence_intensity` adds synthetic turbulence: random
+Fourier modes of all three velocity components with a given RMS (a number or a table over
+the radius), length scale and seed, carried along the axis at the bulk velocity, with no
+net flux. It is a model of a turbulent inflow, not a turbulent pipe flow: its spectrum is
+Gaussian and it has no Reynolds shear stress, so give it a few pipe diameters to
+develop. Every real
 boundary must be in exactly one group: a deck that leaves one out is refused with the
 boundary named, rather than run with a silent do-nothing wall. Omitted
 keys take library defaults, and a key the loader doesn't know is an error that names the

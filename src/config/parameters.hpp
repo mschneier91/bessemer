@@ -102,9 +102,10 @@ enum class BcProfile
 {
    Constant,  ///< `value` everywhere on the group.
    Parabolic, ///< u_x = 4 u_max y (height - y) / height^2 (a channel inflow).
-   /// Poiseuille flow in a circular pipe (3D): 2 u_mean (1 - (r/R)^2) along
-   /// the axis, optionally with travelling azimuthal perturbations
-   /// (PipeVelocity in bc/deck_boundary.hpp).
+   /// Flow in a circular pipe (3D) along its axis: Poiseuille flow
+   /// 2 u_mean (1 - (r/R)^2) or a tabulated mean profile of the same flux,
+   /// optionally with travelling azimuthal perturbations and with synthetic
+   /// turbulence (PipeInflow in bc/deck_boundary.hpp).
    Pipe
 };
 
@@ -163,6 +164,23 @@ struct BcSpec
    /// Pipe: the highest perturbation frequency (cycles per unit time).
    double perturbation_frequency = 1.0;
    int perturbation_seed = 1; ///< Pipe: seed of the perturbation's phases.
+   /// Pipe: the mean axial velocity as a table of (r / R, value), linear
+   /// between the rows, from r = 0 to the wall (value 0 there); the values
+   /// are relative, the profile is scaled to the flux u_mean pi R^2. Empty:
+   /// the parabola.
+   std::vector<std::array<double, 2>> mean_profile;
+   /// Pipe: RMS of each velocity component of the synthetic turbulence over
+   /// u_mean, times the wall factor 1 - (r/R)^8 (0 = no synthetic
+   /// turbulence). Not used when turbulence_profile is given.
+   double turbulence_intensity = 0.0;
+   /// Pipe: the same RMS as a table of (r / R, value) like mean_profile
+   /// (0 at the wall), in place of turbulence_intensity.
+   std::vector<std::array<double, 2>> turbulence_profile;
+   /// Pipe: length scale L of the synthetic turbulence (its two-point
+   /// correlation is exp(-r^2 / (2 L^2))); 0 = a quarter of the radius.
+   double turbulence_length = 0.0;
+   int turbulence_modes = 32; ///< Pipe: number of Fourier modes of the turbulence.
+   int turbulence_seed = 1;   ///< Pipe: seed of the turbulence's modes.
    BcTimeProfile time_profile = BcTimeProfile::Constant; ///< Time modulation.
    double time_scale = 1.0; ///< T of the Ramp / Sine modulation.
 };

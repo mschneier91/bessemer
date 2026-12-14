@@ -530,8 +530,10 @@ Wall pressure in ρU², relative to z = 8:
 
 What this does not establish: that t = 200 to 300 is the stationary state. It is one window
 of 100 time units, two orders agree in it, and the kinetic energy is flat only over the
-last 50 time units. An extension of the Q5 run to t = 400 is queued (Delta job 25262888,
-submitted 2026-12-14). Nor does it establish why the jet is short or the throat slow: the
+last 50 time units. An extension of the Q5 run to t = 400 was queued and cancelled before
+it started (Delta job 25262888, 2026-12-14): between the halves the jet went from longer
+than the labs' to shorter, so a longer run would settle the window, not the mismatch. Nor
+does it establish why the jet is short or the throat slow: the
 mesh (one level, with the same axial cell sizes at every order), the laminar inflow and the
 outlet at z = 30 are unchanged across all five runs, and none was varied. FDA's wall shear
 stress data was not compared.

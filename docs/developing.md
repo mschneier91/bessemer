@@ -881,7 +881,9 @@ if it shows in a profile). `summary.json` gets a `subgrid` section (max/mean ν_
   D3 Braack & Mucha Table 5.1, D4 the same under OIFS),
   `run_monitor_test` (R1 force statistics on a synthetic shedding signal, R2 JSON, R3
   time-based AMR events, R4 the summary is valid JSON), `deck_boundary_test` (B1 box
-  coverage, B2 cylinder geometries and names, B3 a deck velocity is imposed), the
+  coverage, B2 cylinder geometries and names, B3 a deck velocity is imposed, B5-B8 the
+  pipe inflow: flux, perturbation, a tabulated mean, synthetic turbulence, each a sum of
+  separable terms), the
   `run_case_cavity` / `run_case_rejects_missing_bcs` / `run_case_rejects_duplicate_key`
   driver tests,
   `viscous_ratio_test`, `lor_grad_div_test`, `kinetic_head_test`, `cfl_test`,

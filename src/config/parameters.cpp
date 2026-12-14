@@ -877,6 +877,20 @@ void FillFromDeck(DeckReader& r, Parameters& p)
              "perturbation_frequency, default 1), radial shape (r/R)^m (1 - "
              "(r/R)^2) scaled to peak 1, each of amplitude eps u_mean / sqrt(6), "
              "phases from perturbation_seed (default 1); they carry no net flux. "
+             "A pipe's mean profile may be measured instead of the parabola: "
+             "mean_profile: [[r/R, value], ...] from [0, v0] to [1, 0], linear "
+             "between the rows, the values relative (it is scaled to the flux "
+             "u_mean pi R^2). Synthetic turbulence on a pipe inflow: "
+             "turbulence_intensity: I (default 0, none), the RMS of each "
+             "velocity component over u_mean, times 1 - (r/R)^8 (zero at the "
+             "wall), or as a table [[r/R, I], ...] ending at [1, 0]; "
+             "turbulence_length: L (default radius / 4), the two-point "
+             "correlation being exp(-r^2 / (2 L^2)); turbulence_modes: N "
+             "(default 32) Fourier modes, each a plane wave of all three "
+             "components carried along the axis at u_mean, its wave vector "
+             "normal with standard deviation 1 / L per component; "
+             "turbulence_seed (default 1). The turbulence carries no net flux "
+             "and costs 2 N separable terms. "
              "Both kinds of velocity take, "
              "optionally, time_profile: ramp | sine with time_scale T (ramp: "
              "sin^2(pi t / 2T) for t < T; sine: sin(pi t / T)). velocity_dirichlet "
@@ -911,8 +925,10 @@ void FillFromDeck(DeckReader& r, Parameters& p)
          {
             "group", "type", "select", "value", "profile", "u_max", "height",
             "width", "u_mean", "radius", "center", "axis", "perturbation",
-            "perturbation_frequency", "perturbation_seed", "time_profile",
-            "time_scale", "expression", "parameters", "motion"
+            "perturbation_frequency", "perturbation_seed", "mean_profile",
+            "turbulence_intensity", "turbulence_length", "turbulence_modes",
+            "turbulence_seed", "time_profile", "time_scale", "expression",
+            "parameters", "motion"
          };
          for (const auto& kv : e)
          {
@@ -921,7 +937,9 @@ void FillFromDeck(DeckReader& r, Parameters& p)
                         "boundary_conditions key '" << k << "' (group, type, "
                         "select, value, profile, u_max, height, width, u_mean, "
                         "radius, center, axis, perturbation, "
-                        "perturbation_frequency, perturbation_seed, time_profile, "
+                        "perturbation_frequency, perturbation_seed, mean_profile, "
+                        "turbulence_intensity, turbulence_length, "
+                        "turbulence_modes, turbulence_seed, time_profile, "
                         "time_scale, expression, parameters, motion)");
          }
          BcSpec s;
@@ -1001,7 +1019,9 @@ void FillFromDeck(DeckReader& r, Parameters& p)
             for (const char* k :
                  {"profile", "u_max", "height", "width", "u_mean", "radius",
                   "center", "axis", "perturbation", "perturbation_frequency",
-                  "perturbation_seed", "time_profile", "time_scale"
+                  "perturbation_seed", "mean_profile", "turbulence_intensity",
+                  "turbulence_length", "turbulence_modes", "turbulence_seed",
+                  "time_profile", "time_scale"
                  })
             {
                MFEM_VERIFY(!e[k], "parameters: boundary key '" << k
@@ -1023,7 +1043,9 @@ void FillFromDeck(DeckReader& r, Parameters& p)
             for (const char* k :
                  {"profile", "u_max", "height", "width", "u_mean", "radius",
                   "center", "axis", "perturbation", "perturbation_frequency",
-                  "perturbation_seed", "time_profile", "time_scale"
+                  "perturbation_seed", "mean_profile", "turbulence_intensity",
+                  "turbulence_length", "turbulence_modes", "turbulence_seed",
+                  "time_profile", "time_scale"
                  })
             {
                MFEM_VERIFY(!e[k], "parameters: boundary key '" << k
@@ -1093,6 +1115,67 @@ void FillFromDeck(DeckReader& r, Parameters& p)
                MFEM_VERIFY(s.perturbation >= 0.0 &&
                            s.perturbation_frequency >= 0.0, "parameters: pipe "
                            "perturbation and perturbation_frequency must be >= 0");
+               // A table over the radius: rows [r/R, value], r/R ascending
+               // from 0 to 1, values >= 0 and 0 at the wall.
+               auto table = [&](const char* k,
+                                std::vector<std::array<double, 2>>& dst)
+               {
+                  const YAML::Node t = e[k];
+                  MFEM_VERIFY(t.IsSequence() && t.size() >= 2, "parameters: "
+                              "pipe " << k << " needs a list of at least two "
+                              "rows [r/R, value]");
+                  for (const auto& row : t)
+                  {
+                     MFEM_VERIFY(row.IsSequence() && row.size() == 2,
+                                 "parameters: every row of pipe " << k
+                                 << " is [r/R, value]");
+                     dst.push_back({row[0].as<double>(), row[1].as<double>()});
+                  }
+                  bool ok = dst.front()[0] == 0.0 && dst.back()[0] == 1.0 &&
+                            dst.back()[1] == 0.0;
+                  bool positive = false;
+                  for (std::size_t i = 0; i < dst.size(); ++i)
+                  {
+                     ok = ok && dst[i][1] >= 0.0 &&
+                          (i == 0 || dst[i][0] > dst[i - 1][0]);
+                     positive = positive || dst[i][1] > 0.0;
+                  }
+                  MFEM_VERIFY(ok && positive, "parameters: pipe " << k
+                              << " needs r/R ascending from 0 to 1, values "
+                              ">= 0 (one of them > 0) and the value 0 at "
+                              "r/R = 1 (the wall)");
+               };
+               if (e["mean_profile"]) { table("mean_profile", s.mean_profile); }
+               if (e["turbulence_intensity"])
+               {
+                  if (e["turbulence_intensity"].IsSequence())
+                  {
+                     table("turbulence_intensity", s.turbulence_profile);
+                  }
+                  else
+                  {
+                     s.turbulence_intensity =
+                        e["turbulence_intensity"].as<double>();
+                  }
+               }
+               if (e["turbulence_length"])
+               {
+                  s.turbulence_length = e["turbulence_length"].as<double>();
+               }
+               if (e["turbulence_modes"])
+               {
+                  s.turbulence_modes = e["turbulence_modes"].as<int>();
+               }
+               if (e["turbulence_seed"])
+               {
+                  s.turbulence_seed = e["turbulence_seed"].as<int>();
+               }
+               MFEM_VERIFY(s.turbulence_intensity >= 0.0 &&
+                           s.turbulence_length >= 0.0 &&
+                           s.turbulence_modes >= 1 && s.turbulence_modes <= 256,
+                           "parameters: pipe turbulence_intensity and "
+                           "turbulence_length must be >= 0 and turbulence_modes "
+                           "from 1 to 256");
             }
             else
             {
@@ -1103,7 +1186,9 @@ void FillFromDeck(DeckReader& r, Parameters& p)
             {
                for (const char* k :
                     {"u_mean", "radius", "center", "axis", "perturbation",
-                     "perturbation_frequency", "perturbation_seed"
+                     "perturbation_frequency", "perturbation_seed",
+                     "mean_profile", "turbulence_intensity",
+                     "turbulence_length", "turbulence_modes", "turbulence_seed"
                     })
                {
                   MFEM_VERIFY(!e[k], "parameters: boundary key '" << k
@@ -1130,7 +1215,9 @@ void FillFromDeck(DeckReader& r, Parameters& p)
             for (const char* k :
                  {"value", "profile", "u_max", "height", "width", "u_mean",
                   "radius", "center", "axis", "perturbation",
-                  "perturbation_frequency", "perturbation_seed", "time_profile",
+                  "perturbation_frequency", "perturbation_seed", "mean_profile",
+                  "turbulence_intensity", "turbulence_length",
+                  "turbulence_modes", "turbulence_seed", "time_profile",
                   "time_scale"
                  })
             {
@@ -2003,6 +2090,7 @@ void Parameters::Normalize()
          s.radius /= nondim.L_ref;
          for (double& c : s.center) { c /= nondim.L_ref; }
          s.perturbation_frequency /= U_over_L; // cycles per unit time
+         s.turbulence_length /= nondim.L_ref;
          s.time_scale *= U_over_L;
       }
       for (auto& x : probes.pressure_difference)

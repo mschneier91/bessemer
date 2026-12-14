@@ -9,6 +9,44 @@ Rules and design live in [developing.md](developing.md); this file is the *state
 Keep this section short and current: whoever stops working updates it (AGENTS.md rule 8).
 The dated log below keeps the history.
 
+**A measured mean profile and synthetic turbulence for the pipe inflow (2026-12-14, branch
+`turbulent-inflow`, in flight; human: "I want you to focus on implementing this feature
+'A turbulent or measured inlet profile'", then "Measured mean + synthetic" of the options
+offered).** For the FDA nozzle at Re 6500, where every run so far has a laminar parabolic
+inlet. New keys on `profile: pipe` (`PipeInflow` in src/bc/deck_boundary):
+- `mean_profile: [[r/R, value], ...]`: the mean axial velocity as a table, linear between
+  its rows, scaled to the flux u_mean pi R^2, in place of the parabola.
+- `turbulence_intensity` (a number, times 1 - (r/R)^8, or a table over the radius),
+  `turbulence_length` (default R / 4), `turbulence_modes` (default 32), `turbulence_seed`:
+  N random Fourier modes of all three velocity components (Kraichnan 1970), wave vectors
+  normal with standard deviation 1 / L, carried along the axis at u_mean. Each mode's
+  axial flux is removed with a multiple of the RMS profile, so the flow rate is exact at
+  every time. Zero at the wall.
+- No solver change: the inflow is 1 + 2 N further separable terms on the path of
+  2026-12-03 (below), the shapes projected once. The parabola and the six-mode
+  `perturbation` compute as before (the same arithmetic); all three can be combined.
+- It is a model of a turbulent inflow: a Gaussian spectrum, isotropic, no Reynolds shear
+  stress. No recycling or precursor inflow.
+- Tests written: `deck_boundary_test` B7 (the table: values, flux, one term) and B8 (no
+  net flux alone and combined, wall, RMS over time against the target, seed, the sum of
+  terms = the projected data and the cached path), `oifs_test` O6 (the substeps with it =
+  the data projected per stage).
+- **Verified so far:** a clang syntax check on the Mac (no build tree there), and a Python
+  replica of the turbulence with B8's parameters: net flux 2e-17, component RMS 0.77 to
+  1.13 of the target and their trace 0.94 to 1.00 with 16 modes.
+- **Not verified yet:** any build or test run. CI on the pull request (style, the
+  `-Werror` build, the fast tier; `deck_test` will fail until docs/deck_reference.md is
+  regenerated, which needs a build), and Delta job 25263788 (one A100, a second checkout
+  `bessemer-inflow`: astyle, build, the deck reference, the touched tests at np 1 and 2,
+  one smoke run), queued. The cost per step with many terms is not measured.
+- Seen in FDA's Re 6500 data at the inlet station (z = -22 throat diameters): two labs'
+  centreline is 1.81 and 1.87 of the inlet's mean velocity, two labs' 1.63 and 1.52 (the
+  parabola: 2), the blunter two with 50 to 100 times larger values in the files'
+  Reynolds-stress column (its definition and units not verified). The labs did not share
+  one inflow.
+- **Next:** the checks above; then, with the human's yes, Re 6500 with a measured inlet
+  profile and intensity.
+
 **FDA nozzle at Re 6500 at Q5/Q4: the averaging window was a transient (2026-12-14; human:
 "ok I think we need to run a finer job now?", "Yes, submit Q5", "record the Q5 results in
 the README and status").** NCSA Delta, two A100s, the CUDA build of main f00cec5; running a
@@ -36,13 +74,13 @@ case, no code change. The Q4 pilot's deck at Q5/Q4 (21.3M velocity DOFs, the lev
   usable comparison with 0.49 d wall bins. At z = -7.5 three labs have a pressure minimum
   the runs lack (-0.03 to -0.01 against 0.06 to 0.10). Two labs' own taps give, by
   Bernoulli, a throat core 1 to 2.5 % above the runs' where their PIV is 5 to 7 % above.
-- **In flight:** the Q5 run extended to t = 400 (Delta job 25262888, two A100s, 24 h limit,
-  queued 2026-12-14), to see whether t = 200 to 300 is the stationary state. The split
-  stays at t = 200; the t = 300 statistics are kept in the run's `t300/` folder on Delta
-  for differencing.
+- **Not run:** an extension to t = 400 (Delta job 25262888) was queued and cancelled before
+  it started (human 2026-12-14: no more compute on running longer, pursue the other
+  paths). Whether t = 200 to 300 is the stationary
+  state is open. The t = 300 statistics are kept in the run's `t300/` folder on Delta.
 - **Not done:** anything that varies the mesh (level 1, the axial cell sizes in the jet and
-  at the throat's corner), the inflow (a turbulent or measured profile; bessemer has none)
-  or the outlet length at this Reynolds number; Q6; Re 2000. The Re 6500 decks, FDA's data
+  at the throat's corner), the inflow (a turbulent or measured profile; the deck has one
+  since, the entry above) or the outlet length at this Reynolds number; Q6; Re 2000. The Re 6500 decks, FDA's data
   and the comparison scripts are not in the repo.
 
 **FDA nozzle at Re 6500: a 15 % inlet perturbation does not move the throat (2026-12-07;

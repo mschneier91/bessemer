@@ -118,7 +118,10 @@ work, and the benchmark READMEs under [../benchmarks](../benchmarks) the validat
   - `no_slip`;
   - `velocity`: constant, parabolic in 2D and 3D, or (3D) Poiseuille flow in a circular
     pipe of any axis (`profile: pipe`) with optional seeded travelling perturbations of
-    zero net flux, optionally ramped or sine-modulated in time;
+    zero net flux, or a tabulated (measured) mean profile and synthetic turbulence
+    (random Fourier modes, three components, a target RMS profile and length scale, zero
+    net flux; no Reynolds shear stress, no recycling or precursor inflow), optionally
+    ramped or sine-modulated in time;
   - `velocity_dirichlet`: any field from Python or C++, by group name;
   - `outflow`: Braack-Mucha directional do-nothing, stable under backflow, or classical;
   - `interface` (FSI).
