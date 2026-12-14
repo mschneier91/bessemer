@@ -412,7 +412,7 @@ namespace
 // at every stage. The two advected fields agree to roundoff. @a extra: the
 // inflow's further deck keys; @a terms: the number of terms they make.
 void ExpectPipeInflowMatchesTheProjection(const std::string& extra, int terms,
-                                          const char* tag)
+      const char* tag)
 {
    const incns::Parameters p = incns::Parameters::LoadYAMLString(
                                   "equation: navier_stokes\nphysics:\n  nu: 0.01\n"
