@@ -9,10 +9,10 @@ Rules and design live in [developing.md](developing.md); this file is the *state
 Keep this section short and current: whoever stops working updates it (AGENTS.md rule 8).
 The dated log below keeps the history.
 
-**A measured mean profile and synthetic turbulence for the pipe inflow (2026-12-14, branch
-`turbulent-inflow`, in flight; human: "I want you to focus on implementing this feature
-'A turbulent or measured inlet profile'", then "Measured mean + synthetic" of the options
-offered).** For the FDA nozzle at Re 6500, where every run so far has a laminar parabolic
+**A measured mean profile and synthetic turbulence for the pipe inflow (2026-12-14, merged
+to main before any build, at the human's call: "just merge it and we'll keep track";
+asked for as "A turbulent or measured inlet profile", then "Measured mean + synthetic" of
+the options offered).** For the FDA nozzle at Re 6500, where every run so far has a laminar parabolic
 inlet. New keys on `profile: pipe` (`PipeInflow` in src/bc/deck_boundary):
 - `mean_profile: [[r/R, value], ...]`: the mean axial velocity as a table, linear between
   its rows, scaled to the flux u_mean pi R^2, in place of the parabola.
@@ -31,12 +31,13 @@ inlet. New keys on `profile: pipe` (`PipeInflow` in src/bc/deck_boundary):
   net flux alone and combined, wall, RMS over time against the target, seed, the sum of
   terms = the projected data and the cached path), `oifs_test` O6 (the substeps with it =
   the data projected per stage).
-- **Verified so far:** a clang syntax check on the Mac (no build tree there), and a Python
+- **Verified so far:** a clang syntax check on the Mac (no build tree there), astyle 3.4.11
+  clean, and a Python
   replica of the turbulence with B8's parameters: net flux 2e-17, component RMS 0.77 to
   1.13 of the target and their trace 0.94 to 1.00 with 16 modes.
-- **Not verified yet:** any build or test run. CI on the pull request (style, the
-  `-Werror` build, the fast tier; `deck_test` will fail until docs/deck_reference.md is
-  regenerated, which needs a build), and Delta job 25263788 (one A100, a second checkout
+- **Not verified yet:** any build or test run. The checks are CI on main (style, the
+  `-Werror` build, the fast tier; docs/deck_reference.md was edited by hand from the
+  Declare string, so `deck_test` checks it) and Delta job 25263788 (one A100, a second checkout
   `bessemer-inflow`: astyle, build, the deck reference, the touched tests at np 1 and 2,
   one smoke run), queued. The cost per step with many terms is not measured.
 - Seen in FDA's Re 6500 data at the inlet station (z = -22 throat diameters): two labs'
