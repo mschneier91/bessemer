@@ -8,16 +8,17 @@ FDA's PIV, pressure and blood-damage data:
 https://github.com/OSEL-DAM/CFD-and-Blood-Damage-Benchmarks (not fetched by
 `fetch_references.py` yet).
 
-**Status (2026-12-07):** stage 1 of [HANDOFF.md](HANDOFF.md) has run at Re 500 on A100s, at
+**Status (2026-12-14):** stage 1 of [HANDOFF.md](HANDOFF.md) has run at Re 500 on A100s, at
 Q3/Q2 and Q4/Q3 (Results below). Against FDA's Re 500 data the velocities fall within or
 close to the five labs' spread; the wall pressure differs from the experiment as every
-code's in FDA's study did. Three pilot runs at Re 6500 (Q3/Q2 and Q4/Q3, the level-0 mesh,
-the laminar inflow) do **not** match FDA's data: the throat centreline is 1.5 to 5 % below
-every lab and the jet breaks down too early ("Re 6500 pilots" below). A fourth Q3 run with
-a 15 % inlet perturbation leaves the throat unchanged ("A strong inlet perturbation"
-below). Not run: Re 500 at
-the defaults (Q6/Q5; a 24-step probe only), the Re 2000 inflow sweep and the Re 6500
-p-ladder of the handoff (the level-1 mesh, Q6).
+code's in FDA's study did. At Re 6500 five runs on the level-0 mesh with the laminar inflow
+(Q3/Q2 with 0, 1 and 15 % inlet perturbation, Q4/Q3, Q5/Q4) do **not** match FDA's data:
+the throat centreline is 1.4 to 4.9 % below every lab in all of them, and the jet breaks
+down too early ("Re 6500 pilots", "A strong inlet perturbation" and "Re 6500 at Q5/Q4"
+below). The Q4 and Q5 runs are not stationary over t = 100 to 300: their second halves
+agree with each other and have the shorter jet. Not run: Re 500 at the defaults (Q6/Q5; a
+24-step probe only), the Re 2000 inflow sweep, and at Re 6500 the level-1 mesh, Q6 and a
+turbulent inflow.
 
 ## Files
 
@@ -395,8 +396,142 @@ What these runs do not establish: they are pilots on one mesh, at two orders, wi
 laminar inflow, and the jet statistics differ between their halves. They do not separate
 the resolution from the inflow as the cause of the jet differences. Q3 to Q4 and the
 perturbed laminar inflows (1 % and 15 %) leave the throat unchanged, but a turbulent or
-measured inlet profile was not tried and neither was the level-1 mesh, Q5 or Q6. The outlet
+measured inlet profile was not tried and neither was the level-1 mesh or Q6 (Q5 has run
+since, below). The outlet
 length (z = 30) was not checked at this Reynolds number. Not compared: FDA's Reynolds
 stresses (the run's are sampled, but which component and scaling FDA's files hold was not
 verified) and its wall shear stress data. The comparison scripts and the FDA data are not
 committed.
+
+**Re 6500 at Q5/Q4, and the averaging window** (recorded 2026-12-14; human: "ok I think we
+need to run a finer job now?", "Yes, submit Q5", "record the Q5 results in the README and
+status"). The Q4 pilot's deck at Q5/Q4: the level-0 mesh, the laminar inflow with its 1 %
+perturbation, `t_final: 300`, statistics from t = 100. NCSA Delta, two A100 40 GB (one rank
+each), the CUDA build of main f00cec5, two jobs (48 h to t = 268, then a restart of 6.2 h):
+status ok at t = 300. 21.30M velocity + 3.64M pressure DOFs, 68,913 steps, no rejected step
+in the last segment, dt 0.0024 to 0.0059 after t = 100, 10.7 outer iterations and six OIFS
+substeps per step, **2.80 s per step**, 53.6 h of stepping, 108 GPU hours. Peak device
+memory in the last segment 22.4 GiB (the larger of the two GPUs); divergence norm 0.54 at
+the end.
+
+Centreline axial velocity, in U; the halves are t = 100 to 200 and t = 200 to 300:
+
+| z | Labs, min to max | Q5, whole window | Q5, first half | Q5, second half | Q4, second half |
+|---|---|---|---|---|---|
+| -22 (4 labs) | 0.169 to 0.207 | 0.222 | 0.222 | 0.222 | 0.222 |
+| -16 | 0.178 to 0.214 | 0.223 | 0.222 | 0.223 | 0.223 |
+| -12 | 0.411 to 0.561 | 0.405 | 0.405 | 0.406 | 0.406 |
+| -10.5 (3 labs) | 0.824 to 0.844 | 0.801 | 0.797 | 0.805 | 0.803 |
+| -5 | 1.263 to 1.395 | 1.205 | 1.202 | 1.208 | 1.206 |
+| -2 | 1.290 to 1.432 | 1.242 | 1.241 | 1.244 | 1.244 |
+| 0 | 1.280 to 1.392 | 1.262 | 1.261 | 1.263 | 1.264 |
+| 2 | 1.295 to 1.383 | 1.262 | 1.262 | 1.262 | 1.259 |
+| 4 (4 labs) | 1.272 to 1.386 | 1.248 | 1.246 | 1.250 | 1.251 |
+| 6 (4 labs) | 1.152 to 1.238 | 1.134 | 1.205 | 1.063 | 1.035 |
+| 8 | 0.704 to 0.846 | 0.798 | 0.878 | 0.719 | 0.710 |
+| 10 (3 labs) | 0.456 to 0.480 | 0.484 | 0.537 | 0.430 | 0.435 |
+| 12 (3 labs) | 0.277 to 0.281 | 0.284 | 0.332 | 0.237 | 0.282 |
+| 15 | 0.149 to 0.160 | 0.156 | 0.172 | 0.141 | 0.146 |
+| 20 (4 labs) | 0.124 to 0.131 | 0.117 | 0.118 | 0.116 | 0.141 |
+
+Axial velocity variance on the centreline, in U² (the runs' R_zz; FDA's files hold a
+Reynolds stress whose component and scaling were not verified, so the labs' column is for
+the order of magnitude only):
+
+| z | Labs, min to max | Q5, first half | Q5, second half | Q4, first half | Q4, second half |
+|---|---|---|---|---|---|
+| -12 | 2.4e-5 to 1.2e-4 | 1.1e-6 | 8.3e-8 | 1.6e-6 | 9.8e-8 |
+| -5 | 6.0e-5 to 5.2e-4 | 5.3e-5 | 1.9e-4 | 8.1e-5 | 1.6e-4 |
+| -2 | 3.7e-5 to 5.5e-4 | 4.1e-5 | 1.4e-4 | 8.4e-5 | 1.9e-4 |
+| 0 | 2.7e-5 to 6.2e-2 | 3.7e-5 | 1.2e-4 | 7.5e-5 | 1.8e-4 |
+| 2 | 1.5e-4 to 9.4e-4 | 4.5e-5 | 2.5e-4 | 1.1e-4 | 4.6e-4 |
+| 4 | 4.9e-3 to 8.3e-3 | 3.8e-3 | 9.0e-3 | 5.8e-3 | 7.4e-3 |
+| 6 | 3.2e-2 to 3.7e-2 | 2.2e-2 | 4.1e-2 | 3.5e-2 | 3.9e-2 |
+| 8 | 4.9e-2 to 9.6e-2 | 4.8e-2 | 5.4e-2 | 4.5e-2 | 4.5e-2 |
+| 15 | 5.1e-3 to 6.1e-3 | 5.7e-3 | 4.6e-3 | 3.7e-3 | 4.8e-3 |
+| 20 | 1.06e-3 to 1.13e-3 | 5.5e-4 | 8.2e-4 | 4.3e-4 | 7.7e-4 |
+
+- **The window t = 100 to 300 is not stationary, in either run.** In the Q5 run's first
+  half the jet is long (above the highest lab at z = 8 to 15, by 3.7 to 18 %); in its second
+  half it is short (7.8 % below the lowest lab at z = 6, inside at 8, 5.7, 14.4, 5.2 and
+  7.1 % below at z = 10, 12, 15 and 20). The halves differ by 0.142, 0.159, 0.107 and 0.095
+  at z = 6, 8, 10 and 12. The run's kinetic energy over 25-unit windows from t = 100: 12.62,
+  12.67, 12.54, 12.37, 12.43, 12.20, 12.04, 12.05. The whole-window means, which are inside
+  or within 1.6 % of the labs' range from z = 6 to 15, average the two states and are not a
+  result.
+- **The jet's length follows the fluctuation in the throat.** Between the halves the axial
+  variance on the throat's centreline rose 3.2 to 3.5 times in the Q5 run (z = -5 to 0) and
+  2.0 to 2.4 times in the Q4 run, and the jet shortened in both. The variance upstream of
+  the throat fell at the same time (z = -12), so the throat's fluctuation does not come from
+  the inflow perturbation. Where it comes from was not traced.
+- **In the second half Q4 and Q5 agree:** within 0.028 on the centreline at z = 6, 8, 10
+  and 15, 0.045 at z = 12 and 0.025 at z = 20, against the 0.142 between the Q5 run's own
+  halves; the throat's variance is within a factor 1.5. The Q5 run's first half, read alone
+  (as it was at t = 186, with 1.216, 0.885, 0.556 and 0.334 at z = 6 to 12), looked like a
+  longer jet at the higher order; it was the transient.
+- **Throat: unchanged.** 1.205, 1.242 and 1.262 at z = -5, -2 and 0, within 0.003 of the
+  Q3 and Q4 pilots and within 0.006 between the halves: 1.4 to 4.6 % below the lowest lab
+  from z = -5 to 4.
+  Three orders, three perturbation levels and both halves give the same throat.
+- **Second half against the labs:** inside the labs' range at 1 of 15 centreline points.
+  The throat is low as above, and the jet breaks down too early, by roughly half a throat
+  diameter going by the slope of the labs' centreline.
+
+Radial profiles of the axial velocity downstream of the expansion, the Q5 run (RMS distance
+from the labs' mean, and the radii inside the labs' envelope, of 20). Upstream of z = 2
+every window has the Q4 pilot's numbers (0 of 20 inside at z = -5, 6 at -2, 18 at 0):
+
+| z | Labs' own RMS spread | Whole window | First half | Second half |
+|---|---|---|---|---|
+| 2 | 0.026 | 0.033, 15 | 0.033, 15 | 0.033, 15 |
+| 4 (4 labs) | 0.036 | 0.034, 16 | 0.060, 5 | 0.040, 14 |
+| 6 (4 labs) | 0.017 | 0.017, 18 | 0.027, 14 | 0.052, 12 |
+| 8 | 0.027 | 0.018, 20 | 0.060, 9 | 0.029, 13 |
+| 15 | 0.004 | 0.003, 20 | 0.007, 18 | 0.009, 20 |
+| 20 (4 labs) | 0.003 | 0.006, 20 | 0.006, 20 | 0.006, 20 |
+
+Wall pressure in ρU², relative to z = 8:
+
+| z | Labs, min to max (4 labs) | Q5, first half | Q5, second half |
+|---|---|---|---|
+| -22.6 | 0.731 to 0.781 | 0.738 | 0.712 |
+| -12.9 | 0.704 to 0.755 | 0.715 | 0.689 |
+| -11.4 | 0.640 to 0.668 | 0.639 | 0.613 |
+| -10.0 | 0.024 to 0.118 | 0.260 | 0.236 |
+| -7.5 (3 labs) | -0.031 to -0.013 | 0.096 | 0.070 |
+| -5.0 | -0.096 to 0.019 | 0.044 | 0.017 |
+| -2.5 | -0.137 to -0.009 | 0.002 | -0.024 |
+| 0.0 | -0.196 to -0.057 | -0.033 | -0.060 |
+| 2.0 | -0.086 to -0.065 | -0.035 | -0.062 |
+| 4.0 | -0.086 to -0.063 | -0.037 | -0.066 |
+| 6.0 | -0.054 to -0.037 | -0.034 | -0.051 |
+
+- **The halves differ by a constant** (0.025 to 0.027 from z = -22.6 to 2): the zero tap at
+  z = 8 is in the jet, which moved. The drop from the inlet to z = 0 is 0.771 and 0.772 in
+  the two halves, and 0.773 and 0.774 in the Q4 and Q3 pilots.
+- **That drop is 2.0 to 5.4 % below three labs' and 21 % below the fourth's** (0.788, 0.800
+  and 0.816; 0.977).
+- **The tap at z = -10 is not a usable comparison at this sampling.** It sits on the corner
+  where the cone meets the throat (40.01 mm from the expansion), and the run's wall bins
+  are 0.49 d wide: the two bins either side of the corner read 0.30 and 0.14 (the Q5 run at
+  t = 186), and the labs' 0.10 to 0.12 (three labs) lies between them.
+- **z = -7.5 is a real difference:** three labs read -0.03 to -0.01 there and rise by 0.031
+  to 0.035 to z = -5; the runs read 0.06 to 0.10 and fall monotonically along the throat.
+  A pressure minimum just inside the throat would fit a separation at its entrance corner
+  in the experiment; the runs have none (the Q4 and Q5 runs' wall shear stress is positive
+  in the first bin past the corner, the Q3 run's reversed). Not established: whether it is
+  a separation or an effect of the taps.
+- **The labs' velocities and pressures in the throat do not agree with each other.**
+  Bernoulli's relation between the inlet pipe and the throat's core reproduces the runs'
+  centreline velocity to 0.003 at z = -5, -2.5 and 0. Applied to two labs' own taps it gives
+  1.217 and 1.232 at z = -5, where their PIV reads 1.268 and 1.286; a third lab's taps give
+  1.337 against its 1.276. By their pressures those two labs' core at z = -5 is 1 to 2.5 %
+  above the runs', by their PIV 5 to 7 %.
+
+What this does not establish: that t = 200 to 300 is the stationary state. It is one window
+of 100 time units, two orders agree in it, and the kinetic energy is flat only over the
+last 50 time units. An extension of the Q5 run to t = 400 is queued (Delta job 25262888,
+submitted 2026-12-14). Nor does it establish why the jet is short or the throat slow: the
+mesh (one level, with the same axial cell sizes at every order), the laminar inflow and the
+outlet at z = 30 are unchanged across all five runs, and none was varied. FDA's wall shear
+stress data was not compared.

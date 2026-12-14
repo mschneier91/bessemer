@@ -4,10 +4,46 @@ The living handoff log: where the project stands, what was decided (dated, with 
 decided), and what is open. The maintainer and their agents update it as work lands.
 Rules and design live in [developing.md](developing.md); this file is the *state*.
 
-## Where development left off (2026-12-07)
+## Where development left off (2026-12-14)
 
 Keep this section short and current: whoever stops working updates it (AGENTS.md rule 8).
 The dated log below keeps the history.
+
+**FDA nozzle at Re 6500 at Q5/Q4: the averaging window was a transient (2026-12-14; human:
+"ok I think we need to run a finer job now?", "Yes, submit Q5", "record the Q5 results in
+the README and status").** NCSA Delta, two A100s, the CUDA build of main f00cec5; running a
+case, no code change. The Q4 pilot's deck at Q5/Q4 (21.3M velocity DOFs, the level-0 mesh,
+1 % perturbation), to t = 300, statistics from t = 100. Tables:
+[benchmarks/fda_nozzle/README.md](../benchmarks/fda_nozzle/README.md), "Re 6500 at Q5/Q4".
+- Status ok, 68,913 steps at 2.80 s per step, 53.6 h of stepping in two jobs, 108 GPU
+  hours, 22.4 GiB per GPU at the peak of the last segment.
+- **The window t = 100 to 300 is not stationary, in the Q5 run or the Q4 pilot.** Q5's
+  centreline at z = 6, 8, 10 and 12: 1.205, 0.878, 0.537 and 0.332 over t = 100 to 200,
+  1.063, 0.719, 0.430 and 0.237 over t = 200 to 300 (labs 1.152 to 1.238, 0.704 to 0.846,
+  0.456 to 0.480, 0.277 to 0.281). The whole-window means land within 1.6 % of the labs and
+  are an average of the two, not a result.
+- Between the halves the axial velocity variance on the throat's centreline rose 3.2 to
+  3.5 times (Q5) and 2.0 to 2.4 times (Q4), and the jet shortened in both. The variance
+  upstream of the throat fell, so it is not the inflow perturbation. Its source was not
+  traced.
+- In the second half Q4 and Q5 agree to 0.028 at z = 6, 8, 10 and 15 (0.045 at z = 12). The
+  jet then breaks down too early by roughly half a throat diameter (7.8 % below the lowest
+  lab at z = 6, 5.7 % at 10, 14.4 % at 12).
+- The throat is the pilots': 1.205, 1.242, 1.262 at z = -5, -2, 0, 1.4 to 4.6 % below the
+  lowest lab, in both halves. Three orders and three perturbation levels give the same.
+- Wall pressure: the drop from the inlet to z = 0 is 0.772 ρU² in every run and window, 2.0
+  to 5.4 % below three labs'. The tap at z = -10 sits on the cone's corner and is not a
+  usable comparison with 0.49 d wall bins. At z = -7.5 three labs have a pressure minimum
+  the runs lack (-0.03 to -0.01 against 0.06 to 0.10). Two labs' own taps give, by
+  Bernoulli, a throat core 1 to 2.5 % above the runs' where their PIV is 5 to 7 % above.
+- **In flight:** the Q5 run extended to t = 400 (Delta job 25262888, two A100s, 24 h limit,
+  queued 2026-12-14), to see whether t = 200 to 300 is the stationary state. The split
+  stays at t = 200; the t = 300 statistics are kept in the run's `t300/` folder on Delta
+  for differencing.
+- **Not done:** anything that varies the mesh (level 1, the axial cell sizes in the jet and
+  at the throat's corner), the inflow (a turbulent or measured profile; bessemer has none)
+  or the outlet length at this Reynolds number; Q6; Re 2000. The Re 6500 decks, FDA's data
+  and the comparison scripts are not in the repo.
 
 **FDA nozzle at Re 6500: a 15 % inlet perturbation does not move the throat (2026-12-07;
 human: "wait what do we think is going on with the throat part?", "Yes, submit both", "Yes,
@@ -31,10 +67,7 @@ perturbation".
   throat's 1.4 to 4.9 % deficit. A reading, not a result: the experiment's throat wall
   layer is turbulent or transitional. Testing it needs a turbulent inflow (precursor or
   recycling), which bessemer does not have.
-- **In flight:** Re 6500 at Q5/Q4 on the same mesh (21.1M velocity DOFs, two A100s, 1 %
-  perturbation, to t = 300), Delta job 25078251, queued 2026-12-07 with a 48 h limit; the
-  deck (`re6500_q5_eps0p01`) is in the Delta checkout's `runs/fda_nozzle/decks/`. It is for
-  the jet; the pilots give no reason to expect it to change the throat.
+- Its follow-up, Re 6500 at Q5/Q4 on the same mesh, has run since (the entry above).
 - **Not done:** a turbulent or measured inlet profile, the level-1 mesh, Q6, the outlet
   length at this Reynolds number, Re 2000. The Re 6500 decks, FDA's data and the comparison
   scripts are not in the repo.
