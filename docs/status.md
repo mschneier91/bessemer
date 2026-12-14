@@ -31,15 +31,16 @@ inlet. New keys on `profile: pipe` (`PipeInflow` in src/bc/deck_boundary):
   net flux alone and combined, wall, RMS over time against the target, seed, the sum of
   terms = the projected data and the cached path), `oifs_test` O6 (the substeps with it =
   the data projected per stage).
-- **Verified so far:** a clang syntax check on the Mac (no build tree there), astyle 3.4.11
-  clean, and a Python
-  replica of the turbulence with B8's parameters: net flux 2e-17, component RMS 0.77 to
-  1.13 of the target and their trace 0.94 to 1.00 with 16 modes.
-- **Not verified yet:** any build or test run. The checks are CI on main (style, the
-  `-Werror` build, the fast tier; docs/deck_reference.md was edited by hand from the
-  Declare string, so `deck_test` checks it) and Delta job 25263788 (one A100, a second checkout
-  `bessemer-inflow`: astyle, build, the deck reference, the touched tests at np 1 and 2,
-  one smoke run), queued. The cost per step with many terms is not measured.
+- **Verified:** CI on main af69f49 (run 49393851422, 2026-12-14): style, the `-Werror`
+  build, Doxygen, the fast tier on CPUs with the new tests at np 1/2/4 (`deck_test`
+  confirms the deck reference, edited by hand before any build existed), the Python
+  tests. Before that only a clang syntax check and a Python replica of the turbulence with
+  B8's parameters (net flux 2e-17, component RMS 0.77 to 1.13 of the target and their
+  trace 0.94 to 1.00 with 16 modes).
+- **Not verified yet:** anything on a GPU. Delta job 25263788 (one A100, a second checkout
+  `bessemer-inflow`: the build, the touched tests at np 1 and 2, one smoke run) was still
+  queued when this was written. No run has used the inflow yet, and the cost per step
+  with many terms is not measured.
 - Seen in FDA's Re 6500 data at the inlet station (z = -22 throat diameters): two labs'
   centreline is 1.81 and 1.87 of the inlet's mean velocity, two labs' 1.63 and 1.52 (the
   parabola: 2), the blunter two with 50 to 100 times larger values in the files'
