@@ -37,10 +37,14 @@ inlet. New keys on `profile: pipe` (`PipeInflow` in src/bc/deck_boundary):
   tests. Before that only a clang syntax check and a Python replica of the turbulence with
   B8's parameters (net flux 2e-17, component RMS 0.77 to 1.13 of the target and their
   trace 0.94 to 1.00 with 16 modes).
-- **Not verified yet:** anything on a GPU. Delta job 25263788 (one A100, a second checkout
-  `bessemer-inflow`: the build, the touched tests at np 1 and 2, one smoke run) was still
-  queued when this was written. No run has used the inflow yet, and the cost per step
-  with many terms is not measured.
+- **On a GPU** (Delta job 25263788, one A100, 2026-12-15, the CUDA build of the branch's
+  content in a second checkout): `deck_boundary_test`, `oifs_test` and `deck_test` pass at
+  np 1 and 2 (O6: the sum of 17 terms = the projected data to 1e-16), `deck_boundary_test`
+  on the host backend too; `run_case --deck-reference` reproduces the hand-edited
+  reference byte for byte; astyle 3.4.11 changes nothing. A smoke deck (a 6 x 6 x 8 duct,
+  Q3, 27k velocity DOFs, tabulated mean, 32 modes: 65 terms) ran 21 OIFS steps, status ok.
+- **Not verified yet:** no production run has used the inflow, and the cost per step with
+  many terms at production size is not measured (the smoke run is too small to tell).
 - Seen in FDA's Re 6500 data at the inlet station (z = -22 throat diameters): two labs'
   centreline is 1.81 and 1.87 of the inlet's mean velocity, two labs' 1.63 and 1.52 (the
   parabola: 2), the blunter two with 50 to 100 times larger values in the files'
